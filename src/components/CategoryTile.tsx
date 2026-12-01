@@ -9,9 +9,10 @@ import { useThemedColors } from '../hooks/useThemedColors';
 interface CategoryTileProps {
   category: { id: string; name: string; slug?: string; icon?: string };
   onPress: () => void;
+  compact?: boolean;
 }
 
-export default function CategoryTile({ category, onPress }: CategoryTileProps) {
+export default function CategoryTile({ category, onPress, compact = false }: CategoryTileProps) {
   const palette = useThemedColors();
   const theme = useAppStore((state) => state.theme);
   const visual = getCategoryVisual(category.slug ?? category.name, category.icon);
@@ -21,13 +22,14 @@ export default function CategoryTile({ category, onPress }: CategoryTileProps) {
       <View
         style={[
           styles.tile,
+          compact && styles.compactTile,
           { backgroundColor: theme === 'dark' ? palette.cardInner : visual.bg, borderColor: palette.borderLight },
         ]}
       >
-        <View style={[styles.iconBadge, { backgroundColor: palette.card }]}>
-          <MaterialCommunityIcons name={visual.icon} size={24} color={visual.color} />
+        <View style={[styles.iconBadge, compact && styles.compactIconBadge, { backgroundColor: palette.card }]}>
+          <MaterialCommunityIcons name={visual.icon} size={compact ? 20 : 24} color={visual.color} />
         </View>
-        <Text style={[styles.label, { color: palette.textPrimary }]} numberOfLines={1}>
+        <Text style={[styles.label, { color: palette.textPrimary }]} numberOfLines={compact ? 2 : 1}>
           {category.name}
         </Text>
       </View>
@@ -55,6 +57,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  compactTile: { minHeight: 66, gap: 4, paddingVertical: 6 },
+  compactIconBadge: { width: 30, height: 30, borderRadius: 15 },
   label: {
     fontSize: 12,
     fontFamily: Fonts.sansBold,

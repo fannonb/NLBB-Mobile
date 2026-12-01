@@ -13,6 +13,7 @@ import { ColorPalette, Fonts, Radius, ShadowPalette } from '../../constants/them
 import { useThemedColors, useThemedShadows } from '../../hooks/useThemedColors';
 import { useCurrentDeviceLocation } from '../../hooks/useCurrentDeviceLocation';
 import { useProviderDirectory } from '../../hooks/useProviderDirectory';
+import { useProviderCardSearch } from '../../hooks/useProviderCardSearch';
 import SearchBar from '../../components/SearchBar';
 import ExploreFilterSheet, {
   DEFAULT_EXPLORE_FILTERS,
@@ -25,7 +26,7 @@ import CustomerAppHeader from '../../components/CustomerAppHeader';
 import { withProviderDistances } from '../../lib/location/providerDistance';
 import { useAppStore } from '../../store/appStore';
 import { useAuthStore } from '../../store/authStore';
-import { Provider } from '../../types';
+import { ProviderCardData } from '../../types';
 
 import ProviderCoverImage from '../../components/ProviderCoverImage';
 import { formatRatingSummary } from '../../lib/ratingLabel';
@@ -70,6 +71,8 @@ function createExploreStyles(p: ColorPalette, s: ShadowPalette) {
     filterTextActive: { color: p.bg, fontFamily: Fonts.sansBold, fontWeight: '700' },
     list: { paddingHorizontal: 24, paddingBottom: 24 },
     resultCount: { color: p.textMuted, fontFamily: Fonts.sans, fontSize: 13, marginBottom: 16, marginTop: 4 },
+    loadMore: { alignItems: 'center', paddingVertical: 14, marginTop: 8 },
+    loadMoreText: { color: p.goldText, fontFamily: Fonts.sansBold, fontSize: 14 },
     listCard: {
       flexDirection: 'row',
       backgroundColor: p.card,
@@ -102,7 +105,7 @@ function ProviderListCard({
   styles,
   palette,
 }: {
-  provider: Provider;
+  provider: ProviderCardData;
   onPress: () => void;
   styles: ReturnType<typeof createExploreStyles>;
   palette: ColorPalette;
@@ -157,15 +160,24 @@ export default function ExploreScreen({ navigation, route }: any) {
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [filters, setFilters] = useState<ExploreFilters>(DEFAULT_EXPLORE_FILTERS);
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
-  const { providers, categories, loading } = useProviderDirectory();
+  const { categories } = useProviderDirectory();
+  const { providers, loading: loadingPage, error, refresh, hasMore, loadMore } = useProviderCardSearch({
+    search: search.trim() || undefined,
+    category: activeCategory ?? undefined,
+    minRating: filters.minRating ?? undefined,
+    maxPrice: filters.maxPrice ?? undefined,
+    openNow: filters.openNowOnly,
+  });
+  const loading = loadingPage && providers.length === 0;
   const unreadCount = customerNotifications.filter((n) => !n.isRead).length;
 
   useEffect(() => {
-    if (route?.params?.category) {
-      setActiveCategory(route.params.category);
-      navigation.setParams({ category: undefined });
+    if (route?.params?.category || route?.params?.search) {
+      setActiveCategory(route.params.category ?? null);
+      setSearch(route.params.search ?? '');
+      navigation.setParams({ category: undefined, search: undefined });
     }
-  }, [route?.params?.category]);
+  }, [navigation, route?.params?.category, route?.params?.search]);
 
   useEffect(() => {
     hydrateCustomerNotifications();
@@ -177,33 +189,12 @@ export default function ExploreScreen({ navigation, route }: any) {
   );
 
   const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
     return rankedProviders.filter((provider) => {
-      const matchesSearch =
-        !query ||
-        [provider.name, provider.category, provider.location, provider.address]
-          .join(' ')
-          .toLowerCase()
-          .includes(query);
-      const matchesCategory =
-        !activeCategory || provider.category.toLowerCase().includes(activeCategory.toLowerCase());
-      const matchesRating = filters.minRating === null || provider.rating >= filters.minRating;
-      const matchesPrice = filters.maxPrice === null || provider.priceFrom <= filters.maxPrice;
       const distanceKm = provider.distanceKm;
       const hasKnownDistance = typeof distanceKm === 'number' && Number.isFinite(distanceKm);
-      const matchesDistance =
-        filters.maxDistanceKm === null || !hasKnownDistance || distanceKm <= filters.maxDistanceKm;
-      const matchesOpenNow = !filters.openNowOnly || provider.isOpen;
-      return (
-        matchesSearch &&
-        matchesCategory &&
-        matchesRating &&
-        matchesPrice &&
-        matchesDistance &&
-        matchesOpenNow
-      );
+      return filters.maxDistanceKm === null || !hasKnownDistance || distanceKm <= filters.maxDistanceKm;
     });
-  }, [rankedProviders, search, activeCategory, filters]);
+  }, [rankedProviders, filters.maxDistanceKm]);
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -255,14 +246,14 @@ export default function ExploreScreen({ navigation, route }: any) {
 
       <FlatList
         data={(loading ? [1, 2, 3, 4] : filtered) as any}
-        keyExtractor={(item) => (loading ? String(item) : (item as Provider).id)}
+        keyExtractor={(item) => (loading ? String(item) : (item as ProviderCardData).id)}
         renderItem={({ item }) => {
           if (loading) {
             return <ExploreCardSkeleton />;
           }
           return (
             <ProviderListCard
-              provider={item as Provider}
+              provider={item as ProviderCardData}
               styles={styles}
               palette={palette}
               onPress={() => navigation.navigate('ProviderDetails', { providerId: item.id })}
@@ -276,12 +267,20 @@ export default function ExploreScreen({ navigation, route }: any) {
             <Text style={styles.resultCount}>Searching nearby providers...</Text>
           ) : filtered.length > 0 ? (
             <Text style={styles.resultCount}>
-              {`${filtered.length} provider${filtered.length !== 1 ? 's' : ''} found`}
+              {`${filtered.length} provider${filtered.length !== 1 ? 's' : ''} ${hasMore ? 'shown' : 'found'}`}
             </Text>
           ) : undefined
         }
         ListEmptyComponent={
-          loading ? undefined : (
+          loading ? undefined : error && providers.length === 0 ? (
+            <EmptyState
+              icon="wifi-off"
+              title="Couldn’t load providers"
+              message="Check your connection and try again."
+              ctaLabel="Try again"
+              onCta={() => void refresh()}
+            />
+          ) : hasMore ? undefined : (
             <EmptyState
               icon="search"
               title="No providers found"
@@ -295,6 +294,11 @@ export default function ExploreScreen({ navigation, route }: any) {
             />
           )
         }
+        ListFooterComponent={hasMore ? (
+          <TouchableOpacity accessibilityRole="button" disabled={loadingPage} onPress={loadMore} style={styles.loadMore}>
+            <Text style={styles.loadMoreText}>{loadingPage ? 'Loading…' : error ? 'Retry loading more' : 'Load more providers'}</Text>
+          </TouchableOpacity>
+        ) : undefined}
       />
 
       <ExploreFilterSheet

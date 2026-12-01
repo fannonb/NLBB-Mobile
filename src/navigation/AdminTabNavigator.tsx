@@ -32,12 +32,14 @@ const AdminDashboardScreen = lazyScreen(() => require('../screens/admin/AdminDas
 const AdminProvidersScreen = lazyScreen(() => require('../screens/admin/AdminProvidersScreen'));
 const AdminUsersScreen = lazyScreen(() => require('../screens/admin/AdminUsersScreen'));
 const AdminRevenueScreen = lazyScreen(() => require('../screens/admin/AdminRevenueScreen'));
+const AdminSecurityScreen = lazyScreen(() => require('../screens/admin/AdminSecurityScreen'));
 
 const TABS = [
   { name: 'AdminHome', label: 'Overview', icon: 'grid' as const },
   { name: 'AdminProviders', label: 'Providers', icon: 'briefcase' as const },
   { name: 'AdminUsers', label: 'Users', icon: 'users' as const },
   { name: 'AdminRevenue', label: 'Revenue', icon: 'dollar-sign' as const },
+  { name: 'AdminSecurity', label: 'Security', icon: 'shield' as const },
 ];
 
 function createAdminTabStyles(p: ColorPalette, s: ShadowPalette) {
@@ -108,6 +110,7 @@ export default function AdminTabNavigator() {
       <Tab.Screen name="AdminProviders" component={AdminProvidersScreen} />
       <Tab.Screen name="AdminUsers" component={AdminUsersScreen} />
       <Tab.Screen name="AdminRevenue" component={AdminRevenueScreen} />
+      <Tab.Screen name="AdminSecurity" component={AdminSecurityScreen} />
     </Tab.Navigator>
   );
 }

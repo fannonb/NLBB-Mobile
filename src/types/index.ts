@@ -69,6 +69,11 @@ export interface Provider {
   updatedAt?: string;
 }
 
+export type ProviderCardData = Pick<Provider,
+  'id' | 'name' | 'category' | 'location' | 'coverImage' | 'coordinates' | 'distance' | 'distanceKm' |
+  'priceFrom' | 'rating' | 'reviewCount' | 'isOpen' | 'isVerified' | 'isSubscribed'
+> & Partial<Pick<Provider, 'address' | 'services'>>;
+
 export interface Booking {
   id: string;
   ref: string;
@@ -151,8 +156,10 @@ export type RootStackParamList = {
   Splash: undefined;
   Onboarding: undefined;
   Login: { role?: 'customer' | 'provider' } | undefined;
+  AccountType: undefined;
   Signup: undefined;
   ProviderSignup: undefined;
+  FinishProviderSetup: undefined;
   ForgotPassword: undefined;
   ResetPassword: { token?: string } | undefined;
   CustomerApp: undefined;
@@ -180,6 +187,7 @@ export type RootStackParamList = {
 
 export type AuthStackParamList = {
   Login: { role?: 'customer' | 'provider' } | undefined;
+  AccountType: undefined;
   Signup: undefined;
   ProviderSignup: undefined;
   ForgotPassword: undefined;
@@ -188,7 +196,7 @@ export type AuthStackParamList = {
 
 export type CustomerTabParamList = {
   Home: undefined;
-  Explore: undefined;
+  Explore: { search?: string; category?: string } | undefined;
   Bookings: { bookingId?: string } | undefined;
   Profile: undefined;
   AllServices: undefined;

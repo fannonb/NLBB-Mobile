@@ -1,5 +1,6 @@
 import { apiClient } from './client';
-import { Category, Provider, Review } from '../../types';
+import { Category, Provider, ProviderCardData, Review } from '../../types';
+import { resolveImageUrl } from '../config';
 import { formatReadableDateTime } from '../dateTime';
 import { normalizeProviderMedia, normalizeReviewMedia } from '../media';
 
@@ -12,6 +13,20 @@ export interface ProviderListFilters {
 export interface ProviderListOptions {
   force?: boolean;
 }
+
+export type ProviderCardCursor = { name: string; id: string };
+export type ProviderCardFilters = {
+  search?: string;
+  category?: string;
+  minRating?: number;
+  maxPrice?: number;
+  openNow?: boolean;
+  ids?: string[];
+  limit?: number;
+  cursor?: ProviderCardCursor;
+};
+
+type ProviderCardPage = { items: ProviderCardData[]; nextCursor: ProviderCardCursor | null };
 
 const buildQueryString = (filters: ProviderListFilters) => {
   const params: string[] = [];
@@ -91,6 +106,19 @@ const listCategoriesCached = (options: { force?: boolean } = {}) => {
 };
 
 export const providerApi = {
+  listProviderCards: async ({ cursor, openNow, ...filters }: ProviderCardFilters = {}): Promise<ProviderCardPage> => {
+    const query = new URLSearchParams();
+    for (const [name, value] of Object.entries(filters)) {
+      if (value !== undefined) query.set(name, String(value));
+    }
+    if (openNow) query.set('openNow', 'true');
+    if (cursor) {
+      query.set('afterName', cursor.name);
+      query.set('afterId', cursor.id);
+    }
+    const page = await apiClient.get<ProviderCardPage>(`providers/cards?${query}`);
+    return { ...page, items: page.items.map((item) => ({ ...item, coverImage: resolveImageUrl(item.coverImage) })) };
+  },
   listProviders: listProvidersCached,
   getProvider: (providerId: string) =>
     apiClient.get<Provider>(`providers/${providerId}`).then(normalizeProviderMedia),

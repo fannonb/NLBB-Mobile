@@ -4,7 +4,6 @@ import { Feather } from '@expo/vector-icons';
 import { ColorPalette, Fonts, ShadowPalette } from '../constants/theme';
 import { useThemedColors, useThemedShadows } from '../hooks/useThemedColors';
 import { useAuthStore } from '../store/authStore';
-import { useAuthGateStore } from '../store/authGateStore';
 
 import { isValidImageUri } from '../lib/config';
 import { useShallow } from 'zustand/react/shallow';
@@ -198,7 +197,6 @@ export default function CustomerAppHeader({
   const palette = useThemedColors();
   const styles = useMemo(() => createHeaderStyles(palette), [palette]);
   const { isLoggedIn, user, logout } = useAuthStore(useShallow((state) => ({ isLoggedIn: state.isLoggedIn, user: state.user, logout: state.logout })));
-  const openAuthGate = useAuthGateStore((state) => state.open);
 
   const handleAvatarPress = () => {
     if (onAvatarPress) {
@@ -250,7 +248,7 @@ export default function CustomerAppHeader({
         {/* Guests get an action here instead of a second shortcut to the Profile tab. */}
         {showAvatar && !isLoggedIn ? (
           <TouchableOpacity
-            onPress={() => openAuthGate('profile')}
+            onPress={() => navigation.navigate('Login')}
             activeOpacity={0.85}
             style={styles.signInBtn}
             accessibilityRole="button"

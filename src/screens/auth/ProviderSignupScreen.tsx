@@ -1,11 +1,15 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   TextInput,
+  BackHandler,
+  type LayoutChangeEvent,
+  type ScrollViewInstance,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import FeedbackModalHost from '../../components/FeedbackModalHost';
@@ -18,9 +22,11 @@ import InputFocusWrap from '../../components/InputFocusWrap';
 import ProviderLocationPicker, { PickedProviderLocation } from '../../components/ProviderLocationPicker';
 import { useModalManager } from '../../hooks/useModalManager';
 import { useAuthStore } from '../../store/authStore';
-import { authApi } from '../../lib/api/auth';
-import { providerManagementApi } from '../../lib/api/providerManagement';
+import { finishProviderRegistration, storeProviderRegistration, type ProviderRegistration } from '../../lib/providerRegistration';
 import { useShallow } from 'zustand/react/shallow';
+import { publicConfigApi, type PublicReleaseConfig } from '../../lib/api/publicConfig';
+
+type Field = 'business' | 'owner' | 'categories' | 'location' | 'phone' | 'email' | 'password';
 
 const toggleCategory = (selected: string[], category: string) =>
   selected.includes(category)
@@ -39,34 +45,88 @@ export default function ProviderSignupScreen({ navigation }: any) {
   const [selectedLocation, setSelectedLocation] = useState<PickedProviderLocation | null>(null);
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [validatedSteps, setValidatedSteps] = useState<number[]>([]);
+  const [config, setConfig] = useState<PublicReleaseConfig | null>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
+  const formTop = useRef(0);
+  const fieldTops = useRef<Partial<Record<Field, number>>>({});
   const { signupProvider } = useAuthStore(useShallow((state) => ({ signupProvider: state.signupProvider })));
-  const { modal, showError, showInfo, hideModal } = useModalManager();
+  const { modal, showError, hideModal } = useModalManager();
+
+  useEffect(() => {
+    let active = true;
+    void publicConfigApi.getPublicConfig().then((value) => {
+      if (active) setConfig(value);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const changeStep = useCallback((nextStep: number) => {
+    setStep(nextStep);
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  }, []);
+
+  const handleBack = () => {
+    if (loading) return;
+    if (step === 2) changeStep(1);
+    else navigation.goBack();
+  };
+
+  useEffect(() => {
+    navigation.setOptions({ gestureEnabled: step === 1 && !loading });
+  }, [navigation, step, loading]);
+
+  useFocusEffect(useCallback(() => {
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (loading) return true;
+      if (step === 1) return false;
+      changeStep(1);
+      return true;
+    });
+    return () => back.remove();
+  }, [changeStep, loading, step]));
+
+  const errors: Partial<Record<Field, string>> = {
+    business: businessName.trim().length < 2 ? 'Enter a business name with at least 2 characters.' : undefined,
+    owner: ownerName.trim().length < 2 ? 'Enter your full name with at least 2 characters.' : undefined,
+    categories: selectedCategories.length === 0 ? 'Select at least one service category.' : undefined,
+    location: !selectedLocation || selectedLocation.label.trim().toLowerCase() !== location.trim().toLowerCase()
+      ? 'Choose a suggested area or confirm your business location.' : undefined,
+    phone: phone.replace(/\D/g, '').length < 9 ? 'Enter a valid business contact number.' : undefined,
+    email: !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? 'Enter a valid email address.' : undefined,
+    password: password.length < 8 ? 'Use at least 8 characters.' : undefined,
+  };
+
+  const trackField = (field: Field) => (event: LayoutChangeEvent) => {
+    fieldTops.current[field] = event.nativeEvent.layout.y;
+  };
+
+  const showValidationErrors = (fields: Field[]) => {
+    const first = fields.find((field) => errors[field]);
+    if (!first) return false;
+    if (!validatedSteps.includes(step)) setValidatedSteps([...validatedSteps, step]);
+    scroll.current?.scrollTo({ y: Math.max(0, formTop.current + (fieldTops.current[first] ?? 0) - 16) });
+    return true;
+  };
+
+  const fieldError = (field: Field) => validatedSteps.includes(step) && errors[field] ? (
+    <Text accessibilityRole="alert" style={styles.fieldError}>{errors[field]}</Text>
+  ) : null;
+
+  const flags = config?.featureFlags;
+  const price = config?.providerMonthlyPriceKes;
+  const subscriptionNote = flags?.subscriptionsPaused
+    ? 'Subscription payments are currently paused. Create your account and set up your listing now.'
+    : flags && (!flags.paymentsEnabled || !flags.mpesaEnabled)
+      ? 'M-Pesa payments are currently unavailable. You can create your account now and check listing activation in your dashboard.'
+      : `You can create your account today. An active monthly subscription${typeof price === 'number' ? ` of KSh ${price.toLocaleString('en-KE')}` : ''} is required for listing visibility. You can manage it after signup.`;
 
   const handleContinue = () => {
-    if (!businessName || !ownerName || selectedCategories.length === 0 || !location) {
-      showError('Missing Details', 'Please complete all business details before continuing.');
-      return;
-    }
-    if (!selectedLocation || selectedLocation.label.trim().toLowerCase() !== location.trim().toLowerCase()) {
-      showInfo(
-        'Location not pinned',
-        'Pick a suggested location, resolve the typed place, or use your current location so we can save exact coordinates.'
-      );
-      return;
-    }
-    setStep(2);
+    if (!showValidationErrors(['business', 'owner', 'categories', 'location'])) changeStep(2);
   };
 
   const handleSubmit = async () => {
-    if (!phone || !email || !password) {
-      showError('Missing Details', 'Please complete account details.');
-      return;
-    }
-
-    if (password.length < 8) {
-      showInfo('Weak Password', 'Password must be at least 8 characters.');
-      return;
-    }
+    if (loading || showValidationErrors(['phone', 'email', 'password'])) return;
 
     setLoading(true);
     const result = await signupProvider({
@@ -83,16 +143,15 @@ export default function ProviderSignupScreen({ navigation }: any) {
       return;
     }
 
-    try {
-      await authApi.upsertProfile({
+    const registration: ProviderRegistration = {
+      owner: {
         name: ownerName.trim(),
         email: email.trim().toLowerCase(),
         phone: phone.trim(),
         role: 'provider',
         location: location.trim(),
-      });
-
-      await providerManagementApi.saveMyRegistrationDetails({
+      },
+      business: {
         name: businessName.trim(),
         category: selectedCategories[0],
         categories: selectedCategories,
@@ -100,23 +159,29 @@ export default function ProviderSignupScreen({ navigation }: any) {
         address: selectedLocation?.address ?? location.trim(),
         phone: phone.trim(),
         coordinates: selectedLocation?.coordinates,
-      });
+      },
+    };
+
+    await storeProviderRegistration(result.userId, registration);
+    try {
+      await finishProviderRegistration(result.userId, registration);
     } catch {
-      // Provider account exists at this point; the profile screen can complete any missing details.
+      // The dashboard offers recovery with the saved registration details.
     } finally {
       setLoading(false);
     }
 
-    navigation.replace('ProviderApp');
+    navigation.reset({ index: 0, routes: [{ name: 'ProviderApp' }] });
   };
 
   return (
     <View style={styles.container}>
       <KeyboardAwareScrollView
+        ref={scroll}
         contentContainerStyle={[styles.scroll, { paddingTop: insets.top + 16 }]}
         bottomPadding={32}
       >
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={step === 2 ? 'Back to business details' : 'Back'} onPress={handleBack} disabled={loading} style={styles.backBtn}>
           <Feather name="arrow-left" size={20} color={Colors.textPrimary} />
         </TouchableOpacity>
 
@@ -141,29 +206,37 @@ export default function ProviderSignupScreen({ navigation }: any) {
         </Text>
 
         {step === 1 ? (
-          <View style={styles.form}>
-            <View style={styles.field}>
-              <Text style={styles.label}>Business Name</Text>
+          <View style={styles.form} onLayout={(event) => { formTop.current = event.nativeEvent.layout.y; }}>
+            <View style={styles.subNotice}>
+              <Feather name="info" size={14} color={Colors.gold} />
+              <Text style={styles.subNoticeText}>{subscriptionNote}</Text>
+            </View>
+            <View style={styles.field} onLayout={trackField('business')}>
+              <Text style={styles.label}>Business or professional name</Text>
               <InputFocusWrap style={styles.inputWrap}>
                 <Feather name="briefcase" size={16} color={Colors.textSecondary} />
                 <TextInput value={businessName} onChangeText={setBusinessName} placeholder="e.g. Luxe Glow Studio" placeholderTextColor={Colors.textSecondary} style={styles.input} />
               </InputFocusWrap>
+              {fieldError('business')}
             </View>
 
-            <View style={styles.field}>
+            <View style={styles.field} onLayout={trackField('owner')}>
               <Text style={styles.label}>Owner / Contact Name</Text>
               <InputFocusWrap style={styles.inputWrap}>
                 <Feather name="user" size={16} color={Colors.textSecondary} />
                 <TextInput value={ownerName} onChangeText={setOwnerName} placeholder="Your full name" placeholderTextColor={Colors.textSecondary} style={styles.input} />
               </InputFocusWrap>
+              {fieldError('owner')}
             </View>
 
-            <View style={styles.field}>
+            <View style={styles.field} onLayout={trackField('categories')}>
               <Text style={styles.label}>Service Categories</Text>
               <View style={styles.categoryGrid}>
                 {DEFAULT_SERVICE_CATEGORY_NAMES.map((c) => (
                   <TouchableOpacity
                     key={c}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: selectedCategories.includes(c) }}
                     onPress={() => setSelectedCategories((current) => toggleCategory(current, c))}
                     style={[styles.categoryChip, selectedCategories.includes(c) && styles.categoryChipActive]}
                   >
@@ -171,48 +244,49 @@ export default function ProviderSignupScreen({ navigation }: any) {
                   </TouchableOpacity>
                 ))}
               </View>
+              {fieldError('categories')}
             </View>
 
-            <ProviderLocationPicker
-              label="Location / Area"
-              value={location}
-              selectedLocation={selectedLocation}
-              onChangeText={setLocation}
-              onLocationSelected={setSelectedLocation}
-              placeholder="Search estate, area, or exact business location"
-            />
+            <View style={styles.field} onLayout={trackField('location')}>
+              <Text style={styles.locationHint}>Customers can see the area or business address you choose on your listing.</Text>
+              <ProviderLocationPicker
+                label="Location / Area"
+                value={location}
+                selectedLocation={selectedLocation}
+                onChangeText={setLocation}
+                onLocationSelected={setSelectedLocation}
+                placeholder="Search area or business address"
+              />
+              {fieldError('location')}
+            </View>
           </View>
         ) : (
-          <View style={styles.form}>
-            <View style={styles.field}>
-              <Text style={styles.label}>Business Phone (M-Pesa)</Text>
+          <View style={styles.form} onLayout={(event) => { formTop.current = event.nativeEvent.layout.y; }}>
+            <View style={styles.field} onLayout={trackField('phone')}>
+              <Text style={styles.label}>Business contact number</Text>
               <InputFocusWrap style={styles.inputWrap}>
                 <Feather name="phone" size={16} color={Colors.textSecondary} />
                 <TextInput value={phone} onChangeText={setPhone} placeholder="+254 7XX XXX XXX" placeholderTextColor={Colors.textSecondary} keyboardType="phone-pad" style={styles.input} />
               </InputFocusWrap>
+              {fieldError('phone')}
             </View>
 
-            <View style={styles.field}>
+            <View style={styles.field} onLayout={trackField('email')}>
               <Text style={styles.label}>Email</Text>
               <InputFocusWrap style={styles.inputWrap}>
                 <Feather name="mail" size={16} color={Colors.textSecondary} />
                 <TextInput value={email} onChangeText={setEmail} placeholder="business@email.com" placeholderTextColor={Colors.textSecondary} keyboardType="email-address" autoCapitalize="none" style={styles.input} />
               </InputFocusWrap>
+              {fieldError('email')}
             </View>
 
-            <View style={styles.field}>
+            <View style={styles.field} onLayout={trackField('password')}>
               <Text style={styles.label}>Password</Text>
               <InputFocusWrap style={styles.inputWrap}>
                 <Feather name="lock" size={16} color={Colors.textSecondary} />
                 <TextInput value={password} onChangeText={setPassword} placeholder="Min. 8 characters" placeholderTextColor={Colors.textSecondary} secureTextEntry style={styles.input} />
               </InputFocusWrap>
-            </View>
-
-            <View style={styles.subNotice}>
-              <Feather name="info" size={14} color={Colors.gold} />
-              <Text style={styles.subNoticeText}>
-                A monthly subscription of <Text style={{ color: Colors.gold }}>Ksh 500 via M-Pesa</Text> is required to remain visible to customers.
-              </Text>
+              {fieldError('password')}
             </View>
           </View>
         )}
@@ -231,7 +305,7 @@ export default function ProviderSignupScreen({ navigation }: any) {
         )}
 
         {step === 2 && (
-          <TouchableOpacity onPress={() => setStep(1)} style={styles.backStepBtn}>
+          <TouchableOpacity accessibilityRole="button" onPress={handleBack} disabled={loading} style={styles.backStepBtn}>
             <Text style={styles.backStepText}>Back</Text>
           </TouchableOpacity>
         )}
@@ -274,6 +348,8 @@ const styles = StyleSheet.create({
   subheading: { fontFamily: Fonts.sans, fontSize: 15, color: Colors.textSecondary, marginBottom: 28 },
   form: { gap: 20, marginBottom: 28 },
   field: { gap: 8 },
+  fieldError: { color: Colors.error, fontFamily: Fonts.sans, fontSize: 13, marginLeft: 4 },
+  locationHint: { color: Colors.textSecondary, fontFamily: Fonts.sans, fontSize: 13, lineHeight: 20 },
   label: { color: Colors.textSecondary, fontFamily: Fonts.sansMedium, fontSize: 12, marginLeft: 4 },
   inputWrap: {
     flexDirection: 'row',

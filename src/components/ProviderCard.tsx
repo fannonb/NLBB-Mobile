@@ -14,13 +14,13 @@ import { getCategoryVisual } from '../constants/categoryVisuals';
 import { useThemedColors, useThemedShadows } from '../hooks/useThemedColors';
 import ProviderCoverImage from './ProviderCoverImage';
 import { formatRatingSummary } from '../lib/ratingLabel';
-import { Provider } from '../types';
+import { ProviderCardData } from '../types';
 
 // Handlers receive the provider id so lists can pass one stable callback for every card,
 // which lets React.memo skip re-rendering cards whose data didn't change.
 interface ProviderCardProps {
   style?: StyleProp<ViewStyle>;
-  provider: Provider;
+  provider: ProviderCardData;
   onPress: (providerId: string) => void;
   onBookPress?: (providerId: string) => void;
   onFavoritePress?: (providerId: string) => void;

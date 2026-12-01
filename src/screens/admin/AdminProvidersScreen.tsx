@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -14,6 +14,7 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
+import { NLBBButton } from '../../components/ui';
 import { Colors, Fonts, Radius, Shadow } from '../../constants/theme';
 import { adminApi, AdminProviderRecord, AdminProviderStatus } from '../../lib/api/admin';
 import { confirmAction } from '../../lib/confirmAction';
@@ -45,7 +46,10 @@ export default function AdminProvidersScreen({ navigation }: any) {
   const [search, setSearch] = useState('');
   const [providers, setProviders] = useState<AdminProviderRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [refreshKey, setRefreshKey] = useState(0);
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const requestId = useRef(0);
   const [actioningProviderId, setActioningProviderId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ visible: boolean; message: string; type: 'success' | 'error' | 'info' }>({
     visible: false,
@@ -54,39 +58,33 @@ export default function AdminProvidersScreen({ navigation }: any) {
   });
 
   const loadProviders = useCallback(async () => {
+    const id = ++requestId.current;
     setLoading(true);
     try {
-      const result = await adminApi.listProviders();
-      setProviders(result);
-    } catch {
-      setProviders([]);
+      const result = await adminApi.listProviderPage({
+        status: TABS[activeTab].status,
+        q: search.trim(), limit: 25, offset: page * 25, counts: true,
+      });
+      if (requestId.current !== id) return;
+      setProviders(result.items);
+      setHasMore(result.hasMore);
+      setCounts(result.counts ?? {});
+
+    } catch (error) {
+      if (requestId.current !== id) return;
+      const message = error instanceof Error ? error.message : 'Couldn’t load records.';
+      setToast({ visible: true, message, type: 'error' });
     } finally {
-      setLoading(false);
+      if (requestId.current === id) setLoading(false);
     }
-  }, []);
+  }, [activeTab, page, search]);
 
-  useFocusEffect(
-    useCallback(() => {
-      void loadProviders();
-      setRefreshKey((k) => k + 1);
-    }, [loadProviders])
-  );
+  useFocusEffect(useCallback(() => {
+    const timer = setTimeout(() => void loadProviders(), 220);
+    return () => { clearTimeout(timer); requestId.current++; };
+  }, [loadProviders]));
 
-  const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const activeStatus = TABS[activeTab].status;
-
-    return providers.filter((provider) => {
-      const matchesTab = provider.status === activeStatus;
-      const matchesSearch =
-        !query ||
-        [provider.name, provider.category, provider.location, provider.email]
-          .join(' ')
-          .toLowerCase()
-          .includes(query);
-      return matchesTab && matchesSearch;
-    });
-  }, [activeTab, providers, search]);
+  const filtered = providers;
 
   const updateStatus = async (id: string, status: AdminProviderStatus) => {
     const previousProviders = providers;
@@ -239,7 +237,7 @@ export default function AdminProvidersScreen({ navigation }: any) {
   };
 
   return (
-    <View key={refreshKey} style={[styles.container, { paddingTop: insets.top }]}>
+    <View style={[styles.container, { paddingTop: insets.top }]}>
       <Toast
         visible={toast.visible}
         message={toast.message}
@@ -258,7 +256,7 @@ export default function AdminProvidersScreen({ navigation }: any) {
         <Feather name="search" size={16} color={Colors.textMuted} />
         <TextInput
           value={search}
-          onChangeText={setSearch}
+          onChangeText={(value) => { setPage(0); setSearch(value); }}
           placeholder="Search providers..."
           placeholderTextColor={Colors.textMuted}
           style={styles.searchInput}
@@ -267,11 +265,11 @@ export default function AdminProvidersScreen({ navigation }: any) {
 
       <View style={styles.tabRow}>
         {TABS.map((tab, idx) => {
-          const count = providers.filter((provider) => provider.status === tab.status).length;
+          const count = counts[tab.status] ?? 0;
           return (
             <TouchableOpacity
               key={tab.label}
-              onPress={() => setActiveTab(idx)}
+              onPress={() => { setPage(0); setActiveTab(idx); }}
               style={[styles.tab, activeTab === idx && styles.tabActive]}
             >
               <Text style={[styles.tabText, activeTab === idx && styles.tabTextActive]}>{tab.label}</Text>
@@ -403,6 +401,12 @@ export default function AdminProvidersScreen({ navigation }: any) {
             </View>
           </View>
         ))}
+        {page > 0 || hasMore ? (
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 }}>
+            <NLBBButton label="Previous" size="sm" variant="secondary" disabled={loading || page === 0} onPress={() => setPage((value) => value - 1)} />
+            <NLBBButton label="Next" size="sm" variant="secondary" disabled={loading || !hasMore} onPress={() => setPage((value) => value + 1)} />
+          </View>
+        ) : null}
       </ScrollView>
     </View>
   );

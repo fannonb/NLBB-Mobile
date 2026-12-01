@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ColorPalette, Fonts, Radius, ShadowPalette } from '../../constants/theme';
 import { useThemedColors, useThemedShadows } from '../../hooks/useThemedColors';
 import { useCurrentDeviceLocation } from '../../hooks/useCurrentDeviceLocation';
-import { useProviderDirectory } from '../../hooks/useProviderDirectory';
+import { useFavoriteProviderCards } from '../../hooks/useFavoriteProviderCards';
 import EmptyState from '../../components/EmptyState';
 import { useRequireAuth } from '../../hooks/useRequireAuth';
 import { withProviderDistances } from '../../lib/location/providerDistance';
@@ -78,7 +78,7 @@ export default function FavoritesScreen({ navigation }: any) {
   const currentLocation = useCurrentDeviceLocation();
   const { favorites, removeFavorite, hydrateFavorites } = useAppStore(useShallow((state) => ({ favorites: state.favorites, removeFavorite: state.removeFavorite, hydrateFavorites: state.hydrateFavorites })));
   const { isLoggedIn, requireAuth } = useRequireAuth();
-  const { providers, loading } = useProviderDirectory();
+  const { providers, loading } = useFavoriteProviderCards(favorites);
   const [favoritesLoading, setFavoritesLoading] = useState(isLoggedIn);
 
   useEffect(() => {
@@ -105,10 +105,10 @@ export default function FavoritesScreen({ navigation }: any) {
 
   const favoriteProviders = useMemo(() => {
     return withProviderDistances(
-      providers.filter((provider) => favorites.includes(provider.id)),
+      providers,
       currentLocation,
     );
-  }, [providers, favorites, currentLocation]);
+  }, [providers, currentLocation]);
 
   const emptyTitle =
     favoritesLoading || (loading && favorites.length > 0)

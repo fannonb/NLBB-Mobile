@@ -329,7 +329,7 @@ export default function SubscriptionScreen({ navigation }: any) {
     () => payments.filter((payment) => payment.status === 'success'),
     [payments]
   );
-  const mpesaEnabled = releaseConfig?.featureFlags.mpesaEnabled ?? false;
+  const mpesaEnabled = releaseConfig?.featureFlags.paymentsEnabled === true && releaseConfig.featureFlags.mpesaEnabled;
 
   const paymentConfirmed = (latest: Subscription | null, baseline: NonNullable<typeof paymentBaselineRef.current>) => {
     if (!isSubscriptionActive(latest)) {
@@ -550,6 +550,7 @@ export default function SubscriptionScreen({ navigation }: any) {
                 </View>
                 {editingPhone ? (
                   <TextInput
+                    accessibilityLabel="M-Pesa number"
                     style={styles.phoneInput}
                     value={phone}
                     onChangeText={setPhone}
@@ -569,7 +570,7 @@ export default function SubscriptionScreen({ navigation }: any) {
                     <Text style={styles.savePhoneText}>Done</Text>
                   </TouchableOpacity>
                 ) : (
-                  <TouchableOpacity onPress={() => setEditingPhone(true)} style={styles.editPhoneBtn}>
+                  <TouchableOpacity accessibilityRole="button" accessibilityLabel="Change M-Pesa number" onPress={() => setEditingPhone(true)} style={styles.editPhoneBtn}>
                     <Feather name="edit-2" size={14} color={palette.textSecondary} />
                   </TouchableOpacity>
                 )}
@@ -577,8 +578,7 @@ export default function SubscriptionScreen({ navigation }: any) {
               {!mpesaEnabled ? (
                 <View style={styles.featureNotice}>
                   <Text style={styles.featureNoticeText}>
-                    M-Pesa activation is not live yet on this environment. The app can launch now, and payments can
-                    be switched on later from backend configuration.
+                    M-Pesa payments are currently unavailable. Check back here to activate or renew your subscription.
                   </Text>
                 </View>
               ) : null}
@@ -589,7 +589,7 @@ export default function SubscriptionScreen({ navigation }: any) {
                 loading={paying}
                 style={styles.payBtn}
                 size="lg"
-                disabled={amount <= 0 || !mpesaEnabled}
+                disabled={amount <= 0 || !mpesaEnabled || editingPhone}
               />
             </View>
           </View>

@@ -15,14 +15,12 @@ const showDemoLogin = __DEV__ && ENABLE_DEMO_MODE;
 export default function LoginScreen({ navigation, route }: any) {
   const palette = useThemedColors();
   const styles = useMemo(() => createLoginStyles(palette), [palette]);
-  const requestedRole = route?.params?.role === 'provider' ? 'provider' : 'customer';
-  const isRoleLocked = route?.params?.role === 'provider' || route?.params?.role === 'customer';
+  const providerEntry = route?.params?.role === 'provider';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [role, setRole] = useState<'customer' | 'provider'>(requestedRole);
   const [errorVisible, setErrorVisible] = useState(false);
   const [errorType, setErrorType] = useState<
     'invalid_credentials' | 'network' | 'server' | 'empty_fields'
@@ -31,10 +29,6 @@ export default function LoginScreen({ navigation, route }: any) {
   const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined);
   const [errorHint, setErrorHint] = useState<string | undefined>(undefined);
   const { login, consumeAuthNotice } = useAuthStore(useShallow((state) => ({ login: state.login, consumeAuthNotice: state.consumeAuthNotice })));
-
-  useEffect(() => {
-    setRole(requestedRole);
-  }, [requestedRole]);
 
   useEffect(() => {
     const notice = consumeAuthNotice();
@@ -75,7 +69,7 @@ export default function LoginScreen({ navigation, route }: any) {
     }
 
     setLoading(true);
-    const result = await login(email, password, role);
+    const result = await login(email, password);
     setLoading(false);
 
     if (!result.success || !result.role) {
@@ -83,35 +77,20 @@ export default function LoginScreen({ navigation, route }: any) {
         type: 'invalid_credentials',
         title: 'Sign In Failed',
         message: result.error ?? 'Unable to sign in. Please try again.',
-        hint:
-          result.error?.includes('registered as')
-            ? 'Switch to the matching account type and try again.'
-            : undefined,
       });
       return;
     }
 
-    if (result.role === 'provider') {
-      navigation.replace('ProviderApp');
-      return;
-    }
-
-    if (result.role === 'admin') {
-      navigation.replace('AdminApp');
-      return;
-    }
-
-    navigation.replace('CustomerApp');
+    const destination = result.role === 'provider' ? 'ProviderApp' : result.role === 'admin' ? 'AdminApp' : 'CustomerApp';
+    navigation.reset({ index: 0, routes: [{ name: destination }] });
   };
 
   return (
     <>
       <AuthScreenLayout
-        title="Welcome back"
+        title={providerEntry ? 'Provider sign-in' : 'Sign in to NLBB'}
         subtitle={
-          requestedRole === 'provider'
-            ? 'Sign in to manage your appointments, clients, and business profile.'
-            : 'Sign in to book appointments, save favorites, and manage your profile.'
+          providerEntry ? 'Manage your appointments, services, and business profile.' : undefined
         }
         footer={
           <>
@@ -129,7 +108,6 @@ export default function LoginScreen({ navigation, route }: any) {
                   <TouchableOpacity
                     style={styles.demoBtn}
                     onPress={() => {
-                      setRole('customer');
                       setEmail('demo@customer.com');
                       setPassword('demo1234');
                     }}
@@ -139,7 +117,6 @@ export default function LoginScreen({ navigation, route }: any) {
                   <TouchableOpacity
                     style={styles.demoBtn}
                     onPress={() => {
-                      setRole('provider');
                       setEmail('demo@provider.com');
                       setPassword('demo1234');
                     }}
@@ -166,36 +143,6 @@ export default function LoginScreen({ navigation, route }: any) {
         </TouchableOpacity>
 
         <NLBBCard>
-          {!isRoleLocked ? (
-            <View style={styles.roleToggle}>
-              <TouchableOpacity
-                style={[styles.roleBtn, role === 'customer' && styles.roleBtnActive]}
-                onPress={() => setRole('customer')}
-                activeOpacity={0.85}
-              >
-                <Text style={[styles.roleText, role === 'customer' && styles.roleTextActive]}>
-                  Customer
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.roleBtn, role === 'provider' && styles.roleBtnActive]}
-                onPress={() => setRole('provider')}
-                activeOpacity={0.85}
-              >
-                <Text style={[styles.roleText, role === 'provider' && styles.roleTextActive]}>
-                  Provider
-                </Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <View style={styles.roleLockedBanner}>
-              <Feather name={requestedRole === 'provider' ? 'briefcase' : 'user'} size={16} color={palette.gold} />
-              <Text style={styles.roleLockedText}>
-                {requestedRole === 'provider' ? 'Service Provider Sign In' : 'Customer Sign In'}
-              </Text>
-            </View>
-          )}
-
           <View style={styles.form}>
             <NLBBInput
               label="Email"
@@ -233,11 +180,10 @@ export default function LoginScreen({ navigation, route }: any) {
           <View style={styles.signupRow}>
             <Text style={styles.signupText}>Don't have an account? </Text>
             <TouchableOpacity
-              onPress={() =>
-                navigation.navigate(role === 'provider' ? 'ProviderSignup' : 'Signup')
-              }
+              accessibilityRole="button"
+              onPress={() => navigation.navigate('AccountType')}
             >
-              <Text style={styles.signupLink}>Sign Up</Text>
+              <Text style={styles.signupLink}>Create account</Text>
             </TouchableOpacity>
           </View>
 
@@ -252,7 +198,7 @@ export default function LoginScreen({ navigation, route }: any) {
             style={styles.homeBtn}
           >
             <Feather name="home" size={16} color={palette.gold} />
-            <Text style={styles.homeBtnText}>Go to Customer App</Text>
+            <Text style={styles.homeBtnText}>Browse as guest</Text>
           </TouchableOpacity>
         </NLBBCard>
       </AuthScreenLayout>
@@ -276,34 +222,6 @@ export default function LoginScreen({ navigation, route }: any) {
 
 function createLoginStyles(p: ColorPalette) {
   return StyleSheet.create({
-    roleToggle: {
-      flexDirection: 'row',
-      backgroundColor: p.bg,
-      borderRadius: 14,
-      padding: 4,
-      marginBottom: 24,
-    },
-    roleBtn: { flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: 'center' },
-    roleBtnActive: { backgroundColor: p.gold },
-    roleText: { fontFamily: Fonts.sansMedium, fontSize: 14, color: p.textSecondary },
-    roleTextActive: { color: p.bg, fontWeight: '700' },
-    roleLockedBanner: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 8,
-      backgroundColor: p.goldDim,
-      borderRadius: 14,
-      paddingVertical: 12,
-      marginBottom: 24,
-      borderWidth: 1,
-      borderColor: p.goldBorder,
-    },
-    roleLockedText: {
-      color: p.gold,
-      fontFamily: Fonts.sansBold,
-      fontSize: 13,
-    },
     form: { gap: 16, marginBottom: 24 },
     forgotBtn: { alignSelf: 'flex-end', marginTop: -4 },
     forgotText: { color: p.gold, fontFamily: Fonts.sansMedium, fontSize: 13 },

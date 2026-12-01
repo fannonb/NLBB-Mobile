@@ -54,13 +54,13 @@ export default function SignupScreen({ navigation }: any) {
       return;
     }
 
-    navigation.replace('CustomerApp');
+    navigation.reset({ index: 0, routes: [{ name: 'CustomerApp' }] });
   };
 
   return (
     <>
       <AuthScreenLayout
-        title="Create Account"
+        title="Create Client Account"
         subtitle="Create your account to book services, save favorites, and manage appointments."
         showLogo={false}
       >

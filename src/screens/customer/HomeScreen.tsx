@@ -15,6 +15,8 @@ import { ColorPalette, Fonts, Radius, ShadowPalette, Spacing } from '../../const
 import { useThemedColors, useThemedShadows } from '../../hooks/useThemedColors';
 import { useCurrentDeviceLocation } from '../../hooks/useCurrentDeviceLocation';
 import { useProviderDirectory } from '../../hooks/useProviderDirectory';
+import { useProviderCardSearch } from '../../hooks/useProviderCardSearch';
+import { useFavoriteProviderCards } from '../../hooks/useFavoriteProviderCards';
 import SearchBar from '../../components/SearchBar';
 import CategoryTile from '../../components/CategoryTile';
 import ProviderCard from '../../components/ProviderCard';
@@ -336,10 +338,19 @@ export default function HomeScreen({ navigation }: any) {
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [favoritesLoading, setFavoritesLoading] = useState(isLoggedIn);
   const {
-    providers,
+    providers: nearbyProviders,
     categories,
-    loading,
+    loading: nearbyLoading,
+    error: nearbyError,
+    refresh: refreshNearby,
   } = useProviderDirectory();
+  const searchActive = Boolean(search.trim() || activeCategory);
+  const searchResults = useProviderCardSearch({ search: search.trim() || undefined, category: activeCategory ?? undefined }, searchActive);
+  const providers = searchActive ? searchResults.providers : nearbyProviders;
+  const loading = searchActive ? searchResults.loading : nearbyLoading;
+  const error = searchActive ? searchResults.error : nearbyError;
+  const refresh = searchActive ? searchResults.refresh : refreshNearby;
+  const { providers: savedCards, loading: savedCardsLoading } = useFavoriteProviderCards(favorites);
   const bookingRecords = useBookingDataStore((state) => state.records);
   const loadMyBookings = useBookingDataStore((state) => state.loadMyBookings);
 
@@ -399,23 +410,14 @@ export default function HomeScreen({ navigation }: any) {
     [requireAuth, toggleFavorite]
   );
 
-  const rankedProviders = useMemo(
+  const filteredProviders = useMemo(
     () => withProviderDistances(providers, currentLocation),
     [providers, currentLocation]
   );
 
-  const filteredProviders = useMemo(() => {
-    return rankedProviders.filter((p) => {
-      const q = search.trim().toLowerCase();
-      const matchSearch = !q || [p.name, p.category, p.location].join(' ').toLowerCase().includes(q);
-      const matchCat = !activeCategory || p.category.toLowerCase().includes(activeCategory.toLowerCase());
-      return matchSearch && matchCat;
-    });
-  }, [rankedProviders, search, activeCategory]);
-
-  const favoriteProviders = rankedProviders.filter((p) => favorites.includes(p.id));
+  const favoriteProviders = useMemo(() => withProviderDistances(savedCards, currentLocation), [savedCards, currentLocation]);
   const favoriteProvidersLoading =
-    isLoggedIn && (favoritesLoading || (loading && favorites.length > 0));
+    isLoggedIn && (favoritesLoading || savedCardsLoading);
   const firstName = user?.name?.split(' ')[0] ?? 'there';
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
@@ -438,7 +440,7 @@ export default function HomeScreen({ navigation }: any) {
     }
   };
 
-  const displayedCategories = useMemo(() => categories.slice(0, 9), [categories]);
+  const displayedCategories = useMemo(() => categories.slice(0, 6), [categories]);
   const catRows = useMemo(() => chunk(displayedCategories, 3), [displayedCategories]);
 
   const { width } = useWindowDimensions();
@@ -527,7 +529,7 @@ export default function HomeScreen({ navigation }: any) {
           </View>
         )}
 
-        {/* ── Services 3×3 grid ────────────────────────────────── */}
+        {/* ── Featured service categories ────────────────────── */}
         {categories.length > 0 && (
           <>
             <SectionHeader
@@ -541,6 +543,7 @@ export default function HomeScreen({ navigation }: any) {
                     <View key={cat.id} style={styles.catCell}>
                       <CategoryTile
                         category={cat}
+                        compact
                         onPress={() => {
                           navigation.navigate('Explore', { category: cat.name });
                         }}
@@ -564,7 +567,7 @@ export default function HomeScreen({ navigation }: any) {
         <View style={styles.section}>
           <SectionHeader
             title={activeCategory || search ? 'Results' : 'Near you'}
-            onSeeAll={() => navigation.navigate('Explore')}
+            onSeeAll={() => navigation.navigate('Explore', { search: search.trim() || undefined, category: activeCategory ?? undefined })}
           />
           {loading && providers.length === 0 ? (
             <ScrollView
@@ -574,6 +577,14 @@ export default function HomeScreen({ navigation }: any) {
             >
               {[1, 2, 3].map((k) => <ProviderCardSkeleton key={k} />)}
             </ScrollView>
+          ) : error && providers.length === 0 ? (
+            <View style={styles.noResults}>
+              <Text style={styles.noResultsText}>Couldn’t load nearby providers</Text>
+              <Text style={styles.noResultsHint}>Check your connection and try again.</Text>
+              <TouchableOpacity style={styles.noResultsAction} accessibilityRole="button" onPress={() => void refresh()}>
+                <Text style={styles.noResultsClear}>Try again</Text>
+              </TouchableOpacity>
+            </View>
           ) : filteredProviders.length === 0 ? (
             <View style={styles.noResults}>
               <Feather name="search" size={28} color={palette.border} />

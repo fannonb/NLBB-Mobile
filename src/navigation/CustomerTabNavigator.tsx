@@ -1,6 +1,7 @@
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { NLBBTabBar, NLBBTabConfig } from '../components/ui';
+import { useAuthStore } from '../store/authStore';
 
 const Tab = createBottomTabNavigator();
 
@@ -33,15 +34,19 @@ const CUSTOMER_TABS: NLBBTabConfig[] = [
   { name: 'Home', icon: 'home', label: 'Home' },
   { name: 'Explore', icon: 'search', label: 'Explore' },
   { name: 'Bookings', icon: 'calendar', label: 'Bookings' },
-  { name: 'Profile', icon: 'user', label: 'Profile' },
 ];
 
 export default function CustomerTabNavigator() {
+  const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
+  const tabs: NLBBTabConfig[] = [
+    ...CUSTOMER_TABS,
+    { name: 'Profile', icon: 'user', label: isLoggedIn ? 'Profile' : 'Account' },
+  ];
 
   return (
     <Tab.Navigator
       initialRouteName="Home"
-      tabBar={(props) => <NLBBTabBar {...props} tabs={CUSTOMER_TABS} />}
+      tabBar={(props) => <NLBBTabBar {...props} tabs={tabs} />}
       screenOptions={{ headerShown: false }}
     >
       <Tab.Screen name="Home" component={HomeScreen} />

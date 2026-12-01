@@ -14,7 +14,7 @@ import KeyboardAwareScrollView from '../KeyboardAwareScrollView';
 
 interface AuthScreenLayoutProps {
   title: string;
-  subtitle: string;
+  subtitle?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
   showLogo?: boolean;
@@ -120,7 +120,7 @@ export default function AuthScreenLayout({
             />
           ) : null}
           <Text style={styles.title}>{title}</Text>
-          <Text style={styles.subtitle}>{subtitle}</Text>
+          {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
           <Text style={styles.tagline}>{Brand.tagline}</Text>
         </View>
 

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AppState, AppStateStatus, Image } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { mergeCategoriesWithDefaults } from '../constants/serviceCategories';
+import { DEFAULT_SERVICE_CATEGORIES } from '../constants/serviceCategories';
 import { providerApi } from '../lib/api/providers';
-import { Category, Provider } from '../types';
+import { Category, ProviderCardData } from '../types';
 
 type ProviderDirectoryState = {
-  providers: Provider[];
+  providers: ProviderCardData[];
   categories: Category[];
   loading: boolean;
   refreshing: boolean;
@@ -19,7 +19,7 @@ const REFRESH_INTERVAL_MS = 60_000;
 
 let sharedState: ProviderDirectoryState = {
   providers: [],
-  categories: mergeCategoriesWithDefaults([]),
+  categories: DEFAULT_SERVICE_CATEGORIES,
   loading: true,
   refreshing: false,
   loadedAt: 0,
@@ -32,14 +32,10 @@ let appStateSubscription: { remove: () => void } | null = null;
 
 const sameSerialized = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 
-const prefetchProviderImages = (providers: Provider[]) => {
+const prefetchProviderImages = (providers: ProviderCardData[]) => {
   const urls = new Set<string>();
-  providers.slice(0, 30).forEach((provider) => {
+  providers.slice(0, 6).forEach((provider) => {
     if (provider.coverImage) urls.add(provider.coverImage);
-    if (provider.avatar) urls.add(provider.avatar);
-    provider.galleryImages?.slice(0, 3).forEach((image) => {
-      if (image) urls.add(image);
-    });
   });
 
   urls.forEach((url) => {
@@ -74,11 +70,17 @@ export const loadProviderDirectory = async (options: { force?: boolean } = {}) =
     }
 
     try {
-      const [providers, fetchedCategories] = await Promise.all([
-        providerApi.listProviders({}, { force: options.force }),
+      const [directory, activeCategories] = await Promise.allSettled([
+        providerApi.listProviderCards(),
         providerApi.listCategories({ force: options.force }),
       ]);
-      const categories = mergeCategoriesWithDefaults(fetchedCategories);
+      const categories = activeCategories.status === 'fulfilled' ? activeCategories.value : sharedState.categories;
+      if (directory.status === 'rejected') {
+        const error = directory.reason;
+        emitState({ categories, loading: false, refreshing: false, error: error instanceof Error ? error.message : 'Unable to load providers' });
+        return;
+      }
+      const providers = directory.value.items;
 
       const unchanged =
         hasWarmData &&
@@ -105,7 +107,6 @@ export const loadProviderDirectory = async (options: { force?: boolean } = {}) =
       emitState({
         loading: false,
         refreshing: false,
-        categories: sharedState.categories.length > 0 ? sharedState.categories : mergeCategoriesWithDefaults([]),
         error: error instanceof Error ? error.message : 'Unable to load providers',
       });
     }

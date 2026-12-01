@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -13,6 +13,7 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
+import { NLBBButton } from '../../components/ui';
 import { Colors, Fonts, Radius, Shadow } from '../../constants/theme';
 import { adminApi, AdminUserRecord, AdminUserStatus } from '../../lib/api/admin';
 import { confirmAction } from '../../lib/confirmAction';
@@ -32,47 +33,41 @@ export default function AdminUsersScreen({ navigation }: any) {
   const [filter, setFilter] = useState<Filter>('all');
   const [users, setUsers] = useState<AdminUserRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const requestId = useRef(0);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadUsers = useCallback(async () => {
+    const id = ++requestId.current;
     setLoading(true);
-    setLoadError(null);
     try {
-      const result = await adminApi.listUsers();
-      setUsers(result.filter((user) => user.role === 'customer' || user.role === 'provider'));
-    } catch (error: any) {
-      setUsers([]);
-      setLoadError(error?.message ?? 'Could not load users from backend.');
+      const result = await adminApi.listUserPage({
+        role: filter === 'all' || filter === 'disabled' ? 'marketplace' : filter,
+        status: filter === 'all' ? undefined : filter === 'disabled' ? 'disabled' : 'active',
+        q: search.trim(), limit: 25, offset: page * 25, counts: true,
+      });
+      if (requestId.current !== id) return;
+      setUsers(result.items);
+      setHasMore(result.hasMore);
+      setCounts(result.counts ?? {});
+      setLoadError(null);
+    } catch (error) {
+      if (requestId.current !== id) return;
+      const message = error instanceof Error ? error.message : 'Couldn’t load records.';
+      setLoadError(message);
     } finally {
-      setLoading(false);
+      if (requestId.current === id) setLoading(false);
     }
-  }, []);
+  }, [filter, page, search]);
 
-  useFocusEffect(
-    useCallback(() => {
-      void loadUsers();
-    }, [loadUsers])
-  );
+  useFocusEffect(useCallback(() => {
+    const timer = setTimeout(() => void loadUsers(), 220);
+    return () => { clearTimeout(timer); requestId.current++; };
+  }, [loadUsers]));
 
-  const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
-
-    return users.filter((user) => {
-      const matchesSearch =
-        !query ||
-        [user.name, user.email, user.phone]
-          .join(' ')
-          .toLowerCase()
-          .includes(query);
-      const matchesFilter =
-        filter === 'all' ||
-        (filter === 'disabled'
-          ? user.status === 'disabled'
-          : user.role === filter && user.status === 'active');
-
-      return matchesSearch && matchesFilter;
-    });
-  }, [filter, search, users]);
+  const filtered = users;
 
   const setUserStatus = async (id: string, status: AdminUserStatus) => {
     try {
@@ -119,9 +114,9 @@ export default function AdminUsersScreen({ navigation }: any) {
     });
   };
 
-  const disabledCount = users.filter((user) => user.status === 'disabled').length;
-  const customerCount = users.filter((user) => user.role === 'customer').length;
-  const providerCount = users.filter((user) => user.role === 'provider').length;
+  const disabledCount = counts.disabled ?? 0;
+  const customerCount = counts.customer ?? 0;
+  const providerCount = counts.provider ?? 0;
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -137,7 +132,7 @@ export default function AdminUsersScreen({ navigation }: any) {
 
       <View style={styles.statsRow}>
         <View style={styles.statCard}>
-          <Text style={styles.statValue}>{users.length}</Text>
+          <Text style={styles.statValue}>{counts.total ?? 0}</Text>
           <Text style={styles.statLabel}>Total</Text>
         </View>
         <View style={styles.statCard}>
@@ -158,13 +153,13 @@ export default function AdminUsersScreen({ navigation }: any) {
         <Feather name="search" size={16} color={Colors.textMuted} />
         <TextInput
           value={search}
-          onChangeText={setSearch}
+          onChangeText={(value) => { setPage(0); setSearch(value); }}
           placeholder="Search by name or email..."
           placeholderTextColor={Colors.textMuted}
           style={styles.searchInput}
         />
         {search.length > 0 ? (
-          <TouchableOpacity onPress={() => setSearch('')}>
+          <TouchableOpacity onPress={() => { setPage(0); setSearch(''); }}>
             <Feather name="x" size={16} color={Colors.textMuted} />
           </TouchableOpacity>
         ) : null}
@@ -174,7 +169,7 @@ export default function AdminUsersScreen({ navigation }: any) {
         {FILTER_OPTIONS.map((option) => (
           <TouchableOpacity
             key={option.value}
-            onPress={() => setFilter(option.value)}
+            onPress={() => { setPage(0); setFilter(option.value); }}
             style={[styles.filterChip, filter === option.value && styles.filterChipActive]}
           >
             <Text style={[styles.filterText, filter === option.value && styles.filterTextActive]}>{option.label}</Text>
@@ -262,6 +257,12 @@ export default function AdminUsersScreen({ navigation }: any) {
             </View>
           </View>
         ))}
+        {page > 0 || hasMore ? (
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 }}>
+            <NLBBButton label="Previous" size="sm" variant="secondary" disabled={loading || page === 0} onPress={() => setPage((value) => value - 1)} />
+            <NLBBButton label="Next" size="sm" variant="secondary" disabled={loading || !hasMore} onPress={() => setPage((value) => value + 1)} />
+          </View>
+        ) : null}
       </ScrollView>
     </View>
   );

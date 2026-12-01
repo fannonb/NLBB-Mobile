@@ -26,8 +26,8 @@ const SLIDES = [
   },
   {
     id: '2',
-    title: 'Book in seconds',
-    subtitle: 'Pick your service, choose a time, and get confirmed instantly. No hassle.',
+    title: 'Request a booking',
+    subtitle: 'Pick a service and time. We’ll let you know when the provider confirms your request.',
     icon: 'calendar' as const,
   },
   {
@@ -62,18 +62,20 @@ export default function OnboardingScreen({ navigation }: any) {
     });
   }, [currentIndex, slideWidth]);
 
-  const finishOnboarding = async (destination: 'browse' | 'login') => {
+  const finishOnboarding = async (destination: 'browse' | 'login' | 'signup') => {
     await markOnboardingComplete();
+    if (destination === 'signup') {
+      navigation.navigate('AccountType');
+      return;
+    }
     navigation.replace(destination === 'login' ? 'Login' : 'CustomerApp');
   };
 
+  const isLastSlide = currentIndex === SLIDES.length - 1;
+
   const goNext = () => {
-    if (currentIndex < SLIDES.length - 1) {
-      flatListRef.current?.scrollToIndex({ index: currentIndex + 1 });
-      setCurrentIndex(currentIndex + 1);
-    } else {
-      void finishOnboarding('browse');
-    }
+    flatListRef.current?.scrollToIndex({ index: currentIndex + 1 });
+    setCurrentIndex(currentIndex + 1);
   };
 
   return (
@@ -138,19 +140,17 @@ export default function OnboardingScreen({ navigation }: any) {
       >
         <View style={[styles.footerActions, compact && styles.footerActionsCompact]}>
           <NLBBButton
-            label={currentIndex === SLIDES.length - 1 ? 'Browse as Guest' : 'Next'}
-            onPress={goNext}
+            label={isLastSlide ? 'Create account' : 'Next'}
+            onPress={isLastSlide ? () => void finishOnboarding('signup') : goNext}
             size={compact ? 'md' : 'lg'}
             style={compact ? styles.nextBtnCompact : styles.nextBtn}
           />
-          {currentIndex < SLIDES.length - 1 && (
-            <NLBBButton
-              label="Skip"
-              onPress={() => void finishOnboarding('browse')}
-              variant="ghost"
-              style={compact ? styles.skipBtnCompact : styles.skipBtn}
-            />
-          )}
+          <NLBBButton
+            label={isLastSlide ? 'Browse as Guest' : 'Skip'}
+            onPress={() => void finishOnboarding('browse')}
+            variant={isLastSlide ? 'secondary' : 'ghost'}
+            style={compact ? styles.skipBtnCompact : styles.skipBtn}
+          />
         </View>
         <TouchableOpacity onPress={() => void finishOnboarding('login')} style={styles.signInBtn}>
           <Text style={styles.signInText}>Already have an account? Sign in</Text>

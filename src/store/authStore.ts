@@ -15,6 +15,7 @@ import {
 import { preferencesApi } from '../lib/api/preferences';
 import { clearRegisteredPushToken, getRegisteredPushToken } from '../lib/push';
 import { saveThemePreference } from '../lib/themePreference';
+import { clearProviderOnboarding, clearProviderRegistration } from '../lib/providerRegistration';
 import {
   DEMO_PASSWORD,
   DEMO_USERS,
@@ -41,10 +42,11 @@ interface AuthState {
   login: (
     email: string,
     password: string,
-    expectedRole?: UserRole
+    expectedRole?: UserRole,
+    confirmProvider?: () => Promise<boolean>
   ) => Promise<{ success: boolean; role: UserRole | null; error?: string }>;
   signupCustomer: (payload: SignupPayload) => Promise<{ success: boolean; error?: string }>;
-  signupProvider: (payload: SignupPayload) => Promise<{ success: boolean; error?: string }>;
+  signupProvider: (payload: SignupPayload) => Promise<{ success: true; userId: string } | { success: false; error: string }>;
   deleteAccount: (password: string) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
 }
@@ -361,7 +363,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     return notice;
   },
 
-  login: async (email: string, password: string, expectedRole?: UserRole) => {
+  login: async (email: string, password: string, expectedRole?: UserRole, confirmProvider?: () => Promise<boolean>) => {
+    const matchesEntry = async (role: UserRole) => {
+      if (!expectedRole || role === expectedRole) return true;
+      return expectedRole === 'customer' && role === 'provider' && !!confirmProvider && await confirmProvider();
+    };
     // Demo shortcut — works entirely offline, no backend required.
     const normalizedEmail = email.trim().toLowerCase();
     if (ENABLE_DEMO_MODE && isDemoEmail(normalizedEmail)) {
@@ -369,7 +375,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return { success: false, role: null, error: 'Invalid email or password' };
       }
       const demoUser = DEMO_USERS[normalizedEmail]!;
-      if (expectedRole && demoUser.role !== expectedRole) {
+      if (!(await matchesEntry(demoUser.role))) {
         return { success: false, role: null, error: `This account is registered as ${demoUser.role}.` };
       }
       resetDemoState();
@@ -394,11 +400,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         };
       }
 
-      if (expectedRole && role && role !== expectedRole) {
+      if (role && !(await matchesEntry(role))) {
         void authApi.logoutWithAccessToken(session.accessToken).catch(() => undefined);
-        void clearStoredAuth();
-        set({ user: null, isLoggedIn: false, authNotice: null });
-        resetSignedOutState();
         return {
           success: false,
           role: null,
@@ -453,8 +456,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         role: 'provider',
         location: payload.location,
       });
-      await applySession(set, session);
-      return { success: true };
+      const user = await applySession(set, session);
+      if (!user) {
+        return { success: false, error: 'We could not sign you in after registration. Try signing in to continue.' };
+      }
+      return { success: true, userId: user.id };
     } catch (error) {
       const message =
         isApiClientError(error)
@@ -468,12 +474,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   deleteAccount: async (password: string) => {
     try {
+      const user = get().user;
       await authApi.deleteAccount({ password });
       lastUserRefreshAt = 0;
       clearRegisteredPushToken();
       set({ user: null, isLoggedIn: false, isInitializing: false, isReady: true, authNotice: null });
       resetSignedOutState();
-      await clearStoredAuth();
+      await Promise.all([
+        clearStoredAuth(),
+        user?.role === 'provider' ? clearProviderRegistration(user.id) : undefined,
+        user?.role === 'provider' ? clearProviderOnboarding(user.id) : undefined,
+      ]);
       return { success: true };
     } catch (error) {
       const message =

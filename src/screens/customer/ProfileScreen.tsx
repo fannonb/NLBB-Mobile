@@ -20,8 +20,7 @@ import ActionSheetModal, { ActionSheetOption } from '../../components/ActionShee
 import FeedbackModalHost from '../../components/FeedbackModalHost';
 import { useModalManager } from '../../hooks/useModalManager';
 import { useRequireAuth } from '../../hooks/useRequireAuth';
-import { useProviderDirectory } from '../../hooks/useProviderDirectory';
-import { useAuthGateStore } from '../../store/authGateStore';
+import { useFavoriteProviderCards } from '../../hooks/useFavoriteProviderCards';
 import { coalesceImageUri } from '../../lib/config';
 import { toCustomerBookingCard } from '../../lib/api/bookings';
 import { authApi } from '../../lib/api/auth';
@@ -219,7 +218,7 @@ function createProfileStyles(p: ColorPalette, s: ShadowPalette) {
       marginBottom: 10,
       ...s.gold,
     },
-    guestPrimaryBtnText: { color: p.bg, fontFamily: Fonts.sansBold, fontSize: 15 },
+    guestPrimaryBtnText: { color: p.onGold, fontFamily: Fonts.sansBold, fontSize: 15 },
     guestSecondaryBtn: {
       width: '100%',
       borderRadius: Radius.md,
@@ -229,6 +228,8 @@ function createProfileStyles(p: ColorPalette, s: ShadowPalette) {
       borderColor: p.border,
     },
     guestSecondaryBtnText: { color: p.textPrimary, fontFamily: Fonts.sansMedium, fontSize: 14 },
+    guestProviderSignIn: { paddingVertical: 13, marginTop: 4 },
+    guestProviderSignInText: { color: p.goldText, fontFamily: Fonts.sansBold, fontSize: 14 },
   });
 }
 
@@ -239,13 +240,12 @@ export default function ProfileScreen({ navigation }: any) {
   const styles = useMemo(() => createProfileStyles(palette, shadow), [palette, shadow]);
   const { logout, deleteAccount, user, refreshCurrentUser } = useAuthStore(useShallow((state) => ({ logout: state.logout, deleteAccount: state.deleteAccount, user: state.user, refreshCurrentUser: state.refreshCurrentUser })));
   const { isLoggedIn, requireAuth } = useRequireAuth();
-  const openAuthGate = useAuthGateStore((state) => state.open);
   const { customerNotifications, favorites, hydrateFavorites, hydrateCustomerNotifications } = useAppStore(useShallow((state) => ({ customerNotifications: state.customerNotifications, favorites: state.favorites, hydrateFavorites: state.hydrateFavorites, hydrateCustomerNotifications: state.hydrateCustomerNotifications })));
   const { modal, showActionSheet, showInfo, showError, showSuccess, hideModal } = useModalManager();
   const unreadCount = isLoggedIn ? customerNotifications.filter((notification) => !notification.isRead).length : 0;
   const bookingRecords = useBookingDataStore((state) => state.records);
   const loadMyBookings = useBookingDataStore((state) => state.loadMyBookings);
-  const { providers, loading: providersLoading } = useProviderDirectory();
+  const { providers, loading: providersLoading } = useFavoriteProviderCards(favorites);
   const [favoritesLoading, setFavoritesLoading] = useState(isLoggedIn);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [deleteVisible, setDeleteVisible] = useState(false);
@@ -257,8 +257,8 @@ export default function ProfileScreen({ navigation }: any) {
   );
 
   const favoriteProviders = useMemo(
-    () => providers.filter((provider) => favorites.includes(provider.id)).slice(0, 2),
-    [favorites, providers]
+    () => providers.slice(0, 2),
+    [providers]
   );
   const favoritesPending = isLoggedIn && (favoritesLoading || (providersLoading && favorites.length > 0));
 
@@ -353,7 +353,7 @@ export default function ProfileScreen({ navigation }: any) {
         variant="page"
         navigation={navigation}
         unreadCount={unreadCount}
-        title="Profile"
+        title={isLoggedIn ? 'Profile' : 'Account'}
         pageSubtitle={isLoggedIn ? 'Account & preferences' : 'Browse freely, sign in to book'}
         showAvatar={false}
         onNotifPress={() => requireAuth('notifications', () => navigation.navigate('Notifications'))}
@@ -380,17 +380,26 @@ export default function ProfileScreen({ navigation }: any) {
               </Text>
               <TouchableOpacity
                 style={styles.guestPrimaryBtn}
-                onPress={() => openAuthGate('profile')}
+                accessibilityRole="button"
+                onPress={() => navigation.navigate('AccountType')}
                 activeOpacity={0.85}
               >
-                <Text style={styles.guestPrimaryBtnText}>Sign in or create account</Text>
+                <Text style={styles.guestPrimaryBtnText}>Create account</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.guestSecondaryBtn}
-                onPress={() => navigation.navigate('Explore')}
+                accessibilityRole="button"
+                onPress={() => navigation.navigate('Login')}
                 activeOpacity={0.8}
               >
-                <Text style={styles.guestSecondaryBtnText}>Continue exploring</Text>
+                <Text style={styles.guestSecondaryBtnText}>Sign in</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.guestProviderSignIn}
+                accessibilityRole="button"
+                onPress={() => navigation.navigate('Login', { role: 'provider' })}
+              >
+                <Text style={styles.guestProviderSignInText}>Provider sign-in</Text>
               </TouchableOpacity>
             </View>
           </>

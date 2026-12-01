@@ -680,7 +680,7 @@ Find them on NLBB.` }).catch(() => undefined);
           activeOpacity={0.85}
         >
           <Text style={styles.bookBtnText}>
-            {!selectedService ? 'Choose a service' : isLoggedIn ? 'Book visit' : 'Sign in to book'}
+            {!selectedService ? 'Choose a service' : isLoggedIn ? 'Request booking' : 'Sign in to book'}
           </Text>
           <Feather name="arrow-right" size={16} color={palette.bg} />
         </TouchableOpacity>
@@ -1046,7 +1046,7 @@ function createProviderDetailsStyles(p: ColorPalette, s: ShadowPalette) {
     gap: 8,
     ...s.gold,
   },
-  bookBtnText: { color: p.bg, fontFamily: Fonts.sansBold, fontSize: 14, fontWeight: '700' },
+  bookBtnText: { color: p.onGold, fontFamily: Fonts.sansBold, fontSize: 14, fontWeight: '700' },
   });
 }
 

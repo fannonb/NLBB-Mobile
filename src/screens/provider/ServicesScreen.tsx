@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useIsFocused } from '@react-navigation/native';
 import { ColorPalette, Fonts, Radius, ShadowPalette } from '../../constants/theme';
 import { useThemedColors, useThemedShadows } from '../../hooks/useThemedColors';
 import GoldButton from '../../components/GoldButton';
@@ -180,6 +181,8 @@ export default function ServicesScreen({ navigation }: any) {
   const shadow = useThemedShadows();
   const styles = useMemo(() => createServicesStyles(palette, shadow), [palette, shadow]);
   const consumeAddService = useProviderAddStore((s) => s.consumeAddService);
+  const addServiceRequested = useProviderAddStore((s) => s.openAddServiceOnMount);
+  const isFocused = useIsFocused();
   const canGoBack = navigation.canGoBack?.() ?? false;
   const modalScrollRef = useRef<ScrollViewInstance>(null);
   const scrollFormFieldIntoView = useScrollFieldIntoView(modalScrollRef);
@@ -203,9 +206,9 @@ export default function ServicesScreen({ navigation }: any) {
     message: '',
   });
 
-  const showError = (title: string, message: string) => {
+  const showError = useCallback((title: string, message: string) => {
     setErrorModal({ visible: true, title, message });
-  };
+  }, []);
 
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
     setToast({ visible: true, message, type });
@@ -259,7 +262,7 @@ export default function ServicesScreen({ navigation }: any) {
     [activeCategory, services]
   );
 
-  const openAdd = () => {
+  const openAdd = useCallback(() => {
     if (availableCategories.length === 0) {
       showError('Categories Unavailable', 'No active service categories are available. Please contact the administrator.');
       return;
@@ -267,13 +270,13 @@ export default function ServicesScreen({ navigation }: any) {
     setForm({ ...EMPTY_FORM, category: availableCategories[0].name });
     setIsEditing(false);
     setShowModal(true);
-  };
+  }, [availableCategories, showError]);
 
   useEffect(() => {
-    if (consumeAddService()) {
+    if (isFocused && !loading && addServiceRequested && consumeAddService()) {
       openAdd();
     }
-  }, [consumeAddService]);
+  }, [addServiceRequested, consumeAddService, isFocused, loading, openAdd]);
 
   const openEdit = (service: ProviderService) => {
     setForm({

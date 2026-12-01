@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, ActivityIndicator, Switch } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,6 +8,7 @@ import { useThemedColors, useThemedShadows } from '../../hooks/useThemedColors';
 import ProviderNotifButton from '../../components/ProviderNotifButton';
 import SectionHeader from '../../components/SectionHeader';
 import Toast from '../../components/Toast';
+import { NLBBButton } from '../../components/ui';
 import { useAppStore } from '../../store/appStore';
 import { useBookingDataStore } from '../../store/bookingDataStore';
 import { isValidImageUri, resolveImageUrl } from '../../lib/config';
@@ -18,6 +19,8 @@ import { subscriptionsApi } from '../../lib/api/subscriptions';
 import { isSubscriptionEffectivelyActive, subscriptionPauseMessage } from '../../lib/subscriptionAccess';
 import { useAuthStore } from '../../store/authStore';
 import { openPhoneNumber, openWhatsAppContact } from '../../lib/contactActions';
+import { clearProviderOnboarding, getProviderRegistration, isProviderOnboardingPending } from '../../lib/providerRegistration';
+import { useProviderAddStore } from '../../store/providerAddStore';
 import type { Subscription } from '../../types';
 
 const DEFAULT_COVER =
@@ -183,6 +186,7 @@ function createDashboardStyles(p: ColorPalette, s: ShadowPalette) {
       fontFamily: Fonts.sansBold,
       fontSize: 15,
     },
+    setupBannerTitle: { marginBottom: 6 },
     pendingBannerSub: {
       color: p.textSecondary,
       fontFamily: Fonts.sans,
@@ -406,7 +410,11 @@ export default function DashboardScreen({ navigation }: any) {
   const hasLoadedProfile = useRef(false);
   const [togglingOpen, setTogglingOpen] = useState(false);
   const [subscriptionActive, setSubscriptionActive] = useState(false);
+  const [subscriptionLoaded, setSubscriptionLoaded] = useState(false);
   const [subscriptionNote, setSubscriptionNote] = useState<string | null>(null);
+  const [pendingRegistrationUserId, setPendingRegistrationUserId] = useState<string | null>(null);
+  const [onboarding, setOnboarding] = useState<{ userId: string; hasActiveService: boolean | null } | null>(null);
+  const requestAddService = useProviderAddStore((state) => state.requestAddService);
   const [toast, setToast] = useState<{ visible: boolean; message: string; type: 'success' | 'error' }>({
     visible: false,
     message: '',
@@ -432,6 +440,7 @@ export default function DashboardScreen({ navigation }: any) {
       if (!isActive()) return;
       const planActive = isSubscriptionActive(subscription);
       setSubscriptionActive(planActive);
+      setSubscriptionLoaded(subscription !== null);
       setSubscriptionNote(subscriptionPauseMessage(subscription));
       if (provider) {
         updateProviderProfile({
@@ -471,6 +480,35 @@ export default function DashboardScreen({ navigation }: any) {
       };
     }, [loadDashboardData])
   );
+
+  const userId = user?.id;
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId) return;
+      let active = true;
+      void (async () => {
+        const [pending, onboardingPending] = await Promise.all([
+          getProviderRegistration(userId),
+          isProviderOnboardingPending(userId),
+        ]);
+        if (!active) return;
+        setPendingRegistrationUserId(pending ? userId : null);
+        if (!onboardingPending || pending) {
+          setOnboarding(null);
+          return;
+        }
+        const services = await providerManagementApi.listMyServices().catch(() => null);
+        if (active) setOnboarding({ userId, hasActiveService: services?.some((service) => service.isActive) ?? null });
+      })();
+      return () => { active = false; };
+    }, [userId])
+  );
+
+  const showOnboarding = !!userId && onboarding?.userId === userId;
+  const onboardingComplete = showOnboarding && onboarding.hasActiveService === true && subscriptionActive && providerProfile.isOpen && !togglingOpen;
+  useEffect(() => {
+    if (userId && onboardingComplete) void clearProviderOnboarding(userId);
+  }, [userId, onboardingComplete]);
 
   const appointments = useMemo(
     () => bookingRecords.map((booking) => toProviderAppointmentCard(booking)),
@@ -616,6 +654,35 @@ export default function DashboardScreen({ navigation }: any) {
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+        {userId && pendingRegistrationUserId === userId ? (
+          <View style={styles.pendingBanner}>
+            <Text style={[styles.pendingBannerTitle, styles.setupBannerTitle]}>Provider setup incomplete</Text>
+            <Text style={styles.pendingBannerSub}>Your account was created. Your business details still need to be saved.</Text>
+            <NLBBButton label="Finish setup" onPress={() => navigation.navigate('FinishProviderSetup')} size="sm" />
+          </View>
+        ) : null}
+        {showOnboarding && !onboardingComplete ? (
+          <View style={styles.pendingBanner}>
+            <Text style={[styles.pendingBannerTitle, styles.setupBannerTitle]}>Account created</Text>
+            <Text style={styles.pendingBannerSub}>
+              {onboarding.hasActiveService === false
+                ? 'Add a service so customers know what they can book.'
+                : subscriptionActive && onboarding.hasActiveService
+                  ? 'Your listing is ready. Open it when you’re ready to accept bookings.'
+                  : 'Check your listing status and manage subscription activation.'}
+            </Text>
+            {onboarding.hasActiveService === false ? (
+              <NLBBButton label="Add your first service" size="sm" onPress={() => {
+                requestAddService();
+                navigation.navigate('Business', { screen: 'Services' });
+              }} />
+            ) : subscriptionActive && onboarding.hasActiveService ? (
+              <NLBBButton label="Open for bookings" size="sm" loading={togglingOpen} onPress={() => void handleToggleOpen(true)} />
+            ) : (
+              <NLBBButton label={subscriptionLoaded && !subscriptionActive ? 'Activate your listing' : 'View listing status'} size="sm" onPress={() => navigation.navigate('Business', { screen: 'Subscription' })} />
+            )}
+          </View>
+        ) : null}
         {loading ? (
           <View style={styles.loadingWrap}>
             <ActivityIndicator size="small" color={palette.gold} />

@@ -16,23 +16,3 @@ export const DEFAULT_SERVICE_CATEGORIES: Category[] = [
 ];
 
 export const DEFAULT_SERVICE_CATEGORY_NAMES = DEFAULT_SERVICE_CATEGORIES.map((category) => category.name);
-
-const toCategoryKey = (category: Pick<Category, 'name' | 'slug'>) =>
-  (category.slug?.trim() || category.name.trim()).toLowerCase();
-
-export const mergeCategoriesWithDefaults = (categories: Category[]) => {
-  const merged = new Map<string, Category>();
-
-  for (const category of DEFAULT_SERVICE_CATEGORIES) {
-    merged.set(toCategoryKey(category), category);
-  }
-
-  for (const category of categories) {
-    merged.set(toCategoryKey(category), {
-      ...category,
-      icon: category.icon || 'scissors-cutting',
-    });
-  }
-
-  return [...merged.values()];
-};

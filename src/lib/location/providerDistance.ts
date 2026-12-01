@@ -42,7 +42,9 @@ export const formatDistanceLabel = (distanceKm: number) => {
   return `${Math.round(distanceKm)} km`;
 };
 
-export const withProviderDistance = (provider: Provider, origin?: Coordinates | null): Provider => {
+type DistanceFields = Pick<Provider, 'location'> & Partial<Pick<Provider, 'address' | 'coordinates' | 'distance' | 'distanceKm'>>;
+
+export const withProviderDistance = <T extends DistanceFields>(provider: T, origin?: Coordinates | null): T & DistanceFields => {
   const providerCoordinates =
     provider.coordinates ?? inferCoordinatesFromText(provider.location, provider.address);
 
@@ -71,7 +73,7 @@ export const withProviderDistance = (provider: Provider, origin?: Coordinates | 
   };
 };
 
-export const withProviderDistances = (providers: Provider[], origin?: Coordinates | null) =>
+export const withProviderDistances = <T extends DistanceFields & Pick<Provider, 'name'>>(providers: T[], origin?: Coordinates | null) =>
   providers
     .map((provider) => withProviderDistance(provider, origin))
     .sort((left, right) => {

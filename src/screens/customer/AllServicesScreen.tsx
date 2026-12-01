@@ -10,13 +10,13 @@ import {
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ColorPalette, Fonts, Radius, ShadowPalette, Spacing } from '../../constants/theme';
-import { mergeCategoriesWithDefaults } from '../../constants/serviceCategories';
+import { DEFAULT_SERVICE_CATEGORIES } from '../../constants/serviceCategories';
 import { useThemedColors, useThemedShadows } from '../../hooks/useThemedColors';
 import CategoryTile from '../../components/CategoryTile';
 import ProviderCard from '../../components/ProviderCard';
 import SectionHeader from '../../components/SectionHeader';
 import { providerApi } from '../../lib/api/providers';
-import { Category, Provider } from '../../types';
+import { Category, ProviderCardData } from '../../types';
 import { useAppStore } from '../../store/appStore';
 import { useAuthStore } from '../../store/authStore';
 import { useRequireAuth } from '../../hooks/useRequireAuth';
@@ -133,25 +133,19 @@ export default function AllServicesScreen({ navigation }: any) {
     [requireAuth, toggleFavorite]
   );
   const [categories, setCategories] = useState<Category[]>([]);
-  const [featuredProviders, setFeaturedProviders] = useState<Provider[]>([]);
+  const [featuredProviders, setFeaturedProviders] = useState<ProviderCardData[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
-    Promise.all([
+    Promise.allSettled([
       providerApi.listCategories(),
-      providerApi.listProviders(),
+      providerApi.listProviderCards({ limit: 3 }),
     ])
       .then(([cats, provs]) => {
         if (active) {
-          setCategories(mergeCategoriesWithDefaults(cats));
-          setFeaturedProviders(provs.slice(0, 3));
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setCategories(mergeCategoriesWithDefaults([]));
-          setFeaturedProviders([]);
+          setCategories(cats.status === 'fulfilled' ? cats.value : DEFAULT_SERVICE_CATEGORIES);
+          setFeaturedProviders(provs.status === 'fulfilled' ? provs.value.items : []);
         }
       })
       .finally(() => {
@@ -256,7 +250,8 @@ export default function AllServicesScreen({ navigation }: any) {
                 ))}
               </ScrollView>
             </View>
-          )}        </ScrollView>
+          )}
+        </ScrollView>
       )}
     </View>
   );

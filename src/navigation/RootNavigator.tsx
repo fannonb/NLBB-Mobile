@@ -33,8 +33,10 @@ const lazyScreen = <TProps extends object = any>(loader: () => LazyModule<TProps
 const SplashScreen = lazyScreen(() => require('../screens/auth/SplashScreen'));
 const OnboardingScreen = lazyScreen(() => require('../screens/auth/OnboardingScreen'));
 const LoginScreen = lazyScreen(() => require('../screens/auth/LoginScreen'));
+const AccountTypeScreen = lazyScreen(() => require('../screens/auth/AccountTypeScreen'));
 const SignupScreen = lazyScreen(() => require('../screens/auth/SignupScreen'));
 const ProviderSignupScreen = lazyScreen(() => require('../screens/auth/ProviderSignupScreen'));
+const FinishProviderSetupScreen = lazyScreen(() => require('../screens/auth/FinishProviderSetupScreen'));
 const ForgotPasswordScreen = lazyScreen(() => require('../screens/auth/ForgotPasswordScreen'));
 const ResetPasswordScreen = lazyScreen(() => require('../screens/auth/ResetPasswordScreen'));
 
@@ -184,6 +186,7 @@ const GuardedNotificationSettingsScreen = withSignedInRoute(NotificationSettings
 const GuardedAdminTabNavigator = withAdminOnlyRoute(AdminTabNavigator);
 
 const GuardedProviderTabNavigator = withProviderOnlyRoute(ProviderTabNavigator);
+const GuardedFinishProviderSetupScreen = withProviderOnlyRoute(FinishProviderSetupScreen);
 const GuardedAppointmentDetailScreen = withProviderOnlyRoute(AppointmentDetailScreen);
 const GuardedProviderReviewsScreen = withProviderOnlyRoute(ProviderReviewsScreen);
 const GuardedProviderNotificationsScreen = withProviderOnlyRoute(ProviderNotificationsScreen);
@@ -213,6 +216,7 @@ export default function RootNavigator() {
         <Stack.Screen name="Splash" component={SplashScreen} />
         <Stack.Screen name="Onboarding" component={OnboardingScreen} />
         <Stack.Screen name="Login" component={LoginScreen} />
+        <Stack.Screen name="AccountType" component={AccountTypeScreen} />
         <Stack.Screen name="Signup" component={SignupScreen} />
         <Stack.Screen name="ProviderSignup" component={ProviderSignupScreen} />
         <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
@@ -230,6 +234,7 @@ export default function RootNavigator() {
         <Stack.Screen name="PrivacyPolicy" component={PrivacyPolicyScreen} />
 
         <Stack.Screen name="ProviderApp" component={GuardedProviderTabNavigator} />
+        <Stack.Screen name="FinishProviderSetup" component={GuardedFinishProviderSetupScreen} />
         <Stack.Screen name="AppointmentDetail" component={GuardedAppointmentDetailScreen} />
         <Stack.Screen name="ProviderReviews" component={GuardedProviderReviewsScreen} />
         <Stack.Screen name="ProviderNotifications" component={GuardedProviderNotificationsScreen} />

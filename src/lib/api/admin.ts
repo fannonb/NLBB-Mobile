@@ -98,7 +98,13 @@ export interface AdminRevenueReport {
 interface AdminListQuery {
   status?: string;
   q?: string;
+  role?: string;
+  limit?: number;
+  offset?: number;
+  counts?: boolean;
 }
+
+type AdminPage<T> = { items: T[]; hasMore: boolean; counts?: Record<string, number> };
 
 const toQueryString = (query: AdminListQuery) => {
   const params = new URLSearchParams();
@@ -108,6 +114,10 @@ const toQueryString = (query: AdminListQuery) => {
   if (query.q) {
     params.append('q', query.q);
   }
+  if (query.role) params.set('role', query.role);
+  if (query.limit !== undefined) params.set('limit', String(query.limit));
+  if (query.offset !== undefined) params.set('offset', String(query.offset));
+  if (query.counts) params.set('counts', 'true');
   const output = params.toString();
   return output ? `?${output}` : '';
 };
@@ -122,6 +132,9 @@ export const adminApi = {
     apiClient
       .get<AdminProviderRecord[]>(`admin/providers${toQueryString(query)}`)
       .then((records) => records.map(normalizeAvatarRecord)),
+  listProviderPage: (query: AdminListQuery) =>
+    apiClient.get<AdminPage<AdminProviderRecord>>(`admin/providers${toQueryString(query)}`)
+      .then((page) => ({ ...page, items: page.items.map(normalizeAvatarRecord) })),
   updateProviderStatus: (providerId: string, status: AdminProviderStatus) =>
     apiClient.patch<AdminProviderRecord>(`admin/providers/${providerId}/status`, { status }),
   deleteProvider: (providerId: string) =>
@@ -130,6 +143,9 @@ export const adminApi = {
     apiClient
       .get<AdminUserRecord[]>(`admin/users${toQueryString(query)}`)
       .then((records) => records.map(normalizeAvatarRecord)),
+  listUserPage: (query: AdminListQuery) =>
+    apiClient.get<AdminPage<AdminUserRecord>>(`admin/users${toQueryString(query)}`)
+      .then((page) => ({ ...page, items: page.items.map(normalizeAvatarRecord) })),
   updateUserStatus: (userId: string, status: AdminUserStatus) =>
     apiClient.patch<AdminUserRecord>(`admin/users/${userId}/status`, { status }),
   deleteUser: (userId: string) => apiClient.delete<{ id: string; deleted: boolean }>(`admin/users/${userId}`),

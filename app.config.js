@@ -15,7 +15,7 @@ module.exports = {
     name: 'NLBB',
     slug: 'nlbb',
     scheme: 'nlbb',
-    version: '1.0.4',
+    version: '1.0.5',
     // 'default' lets the app follow the device: Android 16 ignores portrait locks on
     // tablets/foldables anyway, so the UI is built to adapt instead of being locked.
     orientation: 'default',
@@ -42,7 +42,7 @@ module.exports = {
     },
     android: {
       package: 'ke.co.nlbb',
-      versionCode: 5,
+      versionCode: 6,
       usesCleartextTraffic: !isProduction,
       ...(hasGoogleServicesFile ? { googleServicesFile: './google-services.json' } : {}),
       adaptiveIcon: {

@@ -269,7 +269,7 @@ export default function ProviderLocationPicker({
   editable = true,
 }: Props) {
   const [resolving, setResolving] = useState(false);
-  const [status, setStatus] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
+  const [status, setStatus] = useState<{ type: 'error'; message: string } | null>(null);
 
   const suggestions = useMemo(() => searchSuggestions(value), [value]);
   const hasMatchingSelection =
@@ -342,10 +342,7 @@ export default function ProviderLocationPicker({
 
       onChangeText(picked.label);
       onLocationSelected(picked);
-      setStatus({
-        type: 'success',
-        message: `Location pinned at ${picked.coordinates.lat.toFixed(5)}, ${picked.coordinates.lng.toFixed(5)}.`,
-      });
+      setStatus(null);
     } catch {
       setStatus({ type: 'error', message: 'Could not resolve that location right now. Please try again.' });
     } finally {
@@ -395,10 +392,7 @@ export default function ProviderLocationPicker({
 
       onChangeText(picked.label);
       onLocationSelected(picked);
-      setStatus({
-        type: 'success',
-        message: `Current location pinned at ${picked.coordinates.lat.toFixed(5)}, ${picked.coordinates.lng.toFixed(5)}.`,
-      });
+      setStatus(null);
     } catch {
       setStatus({ type: 'error', message: 'Could not read your current location. Check GPS and try again.' });
     } finally {
@@ -415,10 +409,7 @@ export default function ProviderLocationPicker({
     };
     onChangeText(picked.label);
     onLocationSelected(picked);
-    setStatus({
-      type: 'success',
-      message: `Location pinned at ${picked.coordinates.lat.toFixed(5)}, ${picked.coordinates.lng.toFixed(5)}.`,
-    });
+    setStatus(null);
   };
 
   return (
@@ -494,7 +485,7 @@ export default function ProviderLocationPicker({
           activeOpacity={0.85}
         >
           <Feather name="search" size={14} color={Colors.gold} />
-          <Text style={styles.resolveText}>Use "{value.trim()}" and resolve coordinates</Text>
+          <Text style={styles.resolveText}>Find this address or place</Text>
         </TouchableOpacity>
       ) : null}
 
@@ -502,13 +493,13 @@ export default function ProviderLocationPicker({
         <View style={styles.selectedBadge}>
           <Feather name="check-circle" size={14} color="#15803D" />
           <Text style={styles.selectedText}>
-            {selectedLocation.label} • {selectedLocation.coordinates.lat.toFixed(5)}, {selectedLocation.coordinates.lng.toFixed(5)}
+            {selectedLocation.source === 'suggestion' ? 'Approximate area selected' : 'Address or place selected'}
           </Text>
         </View>
       ) : null}
 
       {status ? (
-        <Text style={[styles.statusText, status.type === 'error' ? styles.statusError : styles.statusSuccess]}>
+        <Text accessibilityRole="alert" style={[styles.statusText, styles.statusError]}>
           {status.message}
         </Text>
       ) : null}
@@ -625,5 +616,4 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   statusError: { color: '#B91C1C' },
-  statusSuccess: { color: '#166534' },
 });

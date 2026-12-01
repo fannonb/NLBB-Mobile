@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -13,7 +13,7 @@ import { ColorPalette, Fonts, Radius, ShadowPalette } from '../constants/theme';
 import { useThemedColors, useThemedShadows } from '../hooks/useThemedColors';
 import { useAuthStore } from '../store/authStore';
 import { AUTH_GATE_COPY, useAuthGateStore } from '../store/authGateStore';
-import { navigate } from '../lib/navigationRef';
+import { navigate, navigationRef } from '../lib/navigationRef';
 import InputFocusWrap from './InputFocusWrap';
 import LoginErrorModal from './LoginErrorModal';
 import KeyboardAwareSheet from './KeyboardAwareSheet';
@@ -181,8 +181,11 @@ export default function AuthGateSheet() {
   const [errorTitle, setErrorTitle] = useState<string | undefined>(undefined);
   const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined);
   const [errorHint, setErrorHint] = useState<string | undefined>(undefined);
+  const [providerPrompt, setProviderPrompt] = useState(false);
+  const providerDecision = useRef<((accepted: boolean) => void) | null>(null);
 
   const copy = AUTH_GATE_COPY[reason] ?? AUTH_GATE_COPY.generic;
+  const offersAccountChoice = reason === 'profile' || reason === 'generic';
 
   useEffect(() => {
     if (isLoggedIn && visible) {
@@ -190,6 +193,15 @@ export default function AuthGateSheet() {
       onSuccess?.();
     }
   }, [isLoggedIn, visible, consumePendingAction]);
+
+  useEffect(() => {
+    if (visible) return;
+    providerDecision.current?.(false);
+    providerDecision.current = null;
+    setProviderPrompt(false);
+  }, [visible]);
+
+  useEffect(() => () => { providerDecision.current?.(false); }, []);
 
   const resetForm = () => {
     setName('');
@@ -229,7 +241,25 @@ export default function AuthGateSheet() {
     close();
   };
 
+  const handleCreateAccount = () => {
+    if (offersAccountChoice) {
+      handleClose();
+      navigate('AccountType');
+    } else {
+      setMode('signup');
+    }
+  };
+
+  const finishProviderChoice = (accepted: boolean) => {
+    const resolve = providerDecision.current;
+    providerDecision.current = null;
+    setProviderPrompt(false);
+    if (accepted) handleClose();
+    resolve?.(accepted);
+  };
+
   const handleSubmit = async () => {
+    if (loading) return;
     if (mode === 'login') {
       if (!email.trim() || !password) {
         showAuthError({ type: 'empty_fields' });
@@ -237,9 +267,23 @@ export default function AuthGateSheet() {
       }
 
       setLoading(true);
-      const result = await login(email, password, 'customer');
+      const pendingAction = useAuthGateStore.getState().pendingAction;
+      let providerChoiceOffered = false;
+      const result = await login(email, password, 'customer', () => {
+        providerChoiceOffered = true;
+        if (!pendingAction || useAuthGateStore.getState().pendingAction !== pendingAction) return Promise.resolve(false);
+        return new Promise<boolean>((resolve) => {
+          providerDecision.current = resolve;
+          setProviderPrompt(true);
+        });
+      });
       setLoading(false);
 
+      if (result.success && result.role === 'provider') {
+        if (navigationRef.isReady()) navigationRef.resetRoot({ index: 0, routes: [{ name: 'ProviderApp' }] });
+        return;
+      }
+      if (providerChoiceOffered) return;
       if (!result.success) {
         showAuthError({
           type: 'invalid_credentials',
@@ -319,133 +363,148 @@ export default function AuthGateSheet() {
               style={styles.logo}
               resizeMode="contain"
             />
-            <Text style={styles.title}>{copy.title}</Text>
-            <Text style={styles.subtitle}>{copy.subtitle}</Text>
+            <Text style={styles.title}>{providerPrompt ? 'Service provider account' : copy.title}</Text>
+            <Text style={styles.subtitle}>
+              {providerPrompt ? 'This action needs a client account. You can continue to your provider dashboard.' : copy.subtitle}
+            </Text>
           </View>
           <TouchableOpacity style={styles.closeBtn} onPress={handleClose} accessibilityLabel="Close">
             <Feather name="x" size={18} color={palette.textSecondary} />
           </TouchableOpacity>
         </View>
 
-        <View style={styles.modeToggle}>
-          <TouchableOpacity
-            style={[styles.modeBtn, mode === 'login' && styles.modeBtnActive]}
-            onPress={() => setMode('login')}
-          >
-            <Text style={[styles.modeText, mode === 'login' && styles.modeTextActive]}>Sign in</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.modeBtn, mode === 'signup' && styles.modeBtnActive]}
-            onPress={() => setMode('signup')}
-          >
-            <Text style={[styles.modeText, mode === 'signup' && styles.modeTextActive]}>Create account</Text>
-          </TouchableOpacity>
-        </View>
-
-        {mode === 'signup' && (
-          <View style={styles.field}>
-            <Text style={styles.label}>Full name</Text>
-            <InputFocusWrap style={styles.inputWrap}>
-              <Feather name="user" size={16} color={palette.textMuted} />
-              <TextInput
-                value={name}
-                onChangeText={setName}
-                placeholder="Your name"
-                placeholderTextColor={palette.textMuted}
-                style={styles.input}
-              />
-            </InputFocusWrap>
-          </View>
-        )}
-
-        <View style={styles.field}>
-          <Text style={styles.label}>Email</Text>
-          <InputFocusWrap style={styles.inputWrap}>
-            <Feather name="mail" size={16} color={palette.textMuted} />
-            <TextInput
-              value={email}
-              onChangeText={setEmail}
-              placeholder="you@email.com"
-              placeholderTextColor={palette.textMuted}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              style={styles.input}
-            />
-          </InputFocusWrap>
-        </View>
-
-        {mode === 'signup' && (
-          <View style={styles.field}>
-            <Text style={styles.label}>Phone</Text>
-            <InputFocusWrap style={styles.inputWrap}>
-              <Feather name="phone" size={16} color={palette.textMuted} />
-              <TextInput
-                value={phone}
-                onChangeText={setPhone}
-                placeholder="+254..."
-                placeholderTextColor={palette.textMuted}
-                keyboardType="phone-pad"
-                style={styles.input}
-              />
-            </InputFocusWrap>
-          </View>
-        )}
-
-        <View style={styles.field}>
-          <Text style={styles.label}>Password</Text>
-          <InputFocusWrap style={styles.inputWrap}>
-            <Feather name="lock" size={16} color={palette.textMuted} />
-            <TextInput
-              value={password}
-              onChangeText={setPassword}
-              placeholder="********"
-              placeholderTextColor={palette.textMuted}
-              secureTextEntry={!showPassword}
-              style={styles.input}
-            />
-            <TouchableOpacity onPress={() => setShowPassword((v) => !v)}>
-              <Feather name={showPassword ? 'eye-off' : 'eye'} size={16} color={palette.textMuted} />
+        {providerPrompt ? (
+          <>
+            <TouchableOpacity style={styles.primaryBtn} accessibilityRole="button" onPress={() => finishProviderChoice(true)}>
+              <Text style={styles.primaryBtnText}>Go to provider dashboard</Text>
             </TouchableOpacity>
-          </InputFocusWrap>
-        </View>
+            <TouchableOpacity style={styles.secondaryBtn} accessibilityRole="button" onPress={() => finishProviderChoice(false)}>
+              <Text style={styles.secondaryBtnText}>Stay here</Text>
+            </TouchableOpacity>
+          </>
+        ) : (
+          <>
+            <View style={styles.modeToggle}>
+              <TouchableOpacity
+                style={[styles.modeBtn, mode === 'login' && styles.modeBtnActive]}
+                onPress={() => setMode('login')}
+              >
+                <Text style={[styles.modeText, mode === 'login' && styles.modeTextActive]}>Sign in</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modeBtn, mode === 'signup' && styles.modeBtnActive]}
+                onPress={handleCreateAccount}
+              >
+                <Text style={[styles.modeText, mode === 'signup' && styles.modeTextActive]}>Create account</Text>
+              </TouchableOpacity>
+            </View>
 
-        {mode === 'login' ? (
-          <TouchableOpacity
-            style={styles.forgotBtn}
-            onPress={() => {
-              handleClose();
-              navigate('ForgotPassword');
-            }}
-          >
-            <Text style={styles.forgotText}>Forgot password?</Text>
-          </TouchableOpacity>
-        ) : null}
+            {mode === 'signup' && (
+              <View style={styles.field}>
+                <Text style={styles.label}>Full name</Text>
+                <InputFocusWrap style={styles.inputWrap}>
+                  <Feather name="user" size={16} color={palette.textMuted} />
+                  <TextInput
+                    value={name}
+                    onChangeText={setName}
+                    placeholder="Your name"
+                    placeholderTextColor={palette.textMuted}
+                    style={styles.input}
+                  />
+                </InputFocusWrap>
+              </View>
+            )}
 
-        <TouchableOpacity
-          style={[styles.primaryBtn, loading && styles.primaryBtnDisabled]}
-          onPress={() => void handleSubmit()}
-          disabled={loading}
-          activeOpacity={0.85}
-        >
-          {loading ? (
-            <ActivityIndicator size="small" color={palette.bg} />
-          ) : (
-            <Text style={styles.primaryBtnText}>
-              {mode === 'login' ? 'Sign in' : 'Create account'} - {copy.cta}
-            </Text>
-          )}
-        </TouchableOpacity>
+            <View style={styles.field}>
+              <Text style={styles.label}>Email</Text>
+              <InputFocusWrap style={styles.inputWrap}>
+                <Feather name="mail" size={16} color={palette.textMuted} />
+                <TextInput
+                  value={email}
+                  onChangeText={setEmail}
+                  placeholder="you@email.com"
+                  placeholderTextColor={palette.textMuted}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  style={styles.input}
+                />
+              </InputFocusWrap>
+            </View>
 
-        <TouchableOpacity style={styles.secondaryBtn} onPress={handleClose}>
-          <Text style={styles.secondaryBtnText}>Not now - keep browsing</Text>
-        </TouchableOpacity>
+            {mode === 'signup' && (
+              <View style={styles.field}>
+                <Text style={styles.label}>Phone</Text>
+                <InputFocusWrap style={styles.inputWrap}>
+                  <Feather name="phone" size={16} color={palette.textMuted} />
+                  <TextInput
+                    value={phone}
+                    onChangeText={setPhone}
+                    placeholder="+254..."
+                    placeholderTextColor={palette.textMuted}
+                    keyboardType="phone-pad"
+                    style={styles.input}
+                  />
+                </InputFocusWrap>
+              </View>
+            )}
 
-        <TouchableOpacity style={styles.providerLink} onPress={openProviderLogin}>
-          <Feather name="briefcase" size={14} color={palette.gold} />
-          <Text style={styles.providerLinkText}>I'm a service provider</Text>
-        </TouchableOpacity>
+            <View style={styles.field}>
+              <Text style={styles.label}>Password</Text>
+              <InputFocusWrap style={styles.inputWrap}>
+                <Feather name="lock" size={16} color={palette.textMuted} />
+                <TextInput
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholder="********"
+                  placeholderTextColor={palette.textMuted}
+                  secureTextEntry={!showPassword}
+                  style={styles.input}
+                />
+                <TouchableOpacity onPress={() => setShowPassword((v) => !v)}>
+                  <Feather name={showPassword ? 'eye-off' : 'eye'} size={16} color={palette.textMuted} />
+                </TouchableOpacity>
+              </InputFocusWrap>
+            </View>
 
-        <LegalAgreementText style={styles.terms} />
+            {mode === 'login' ? (
+              <TouchableOpacity
+                style={styles.forgotBtn}
+                onPress={() => {
+                  handleClose();
+                  navigate('ForgotPassword');
+                }}
+              >
+                <Text style={styles.forgotText}>Forgot password?</Text>
+              </TouchableOpacity>
+            ) : null}
+
+            <TouchableOpacity
+              style={[styles.primaryBtn, loading && styles.primaryBtnDisabled]}
+              onPress={() => void handleSubmit()}
+              disabled={loading}
+              activeOpacity={0.85}
+            >
+              {loading ? (
+                <ActivityIndicator size="small" color={palette.bg} />
+              ) : (
+                <Text style={styles.primaryBtnText}>
+                  {mode === 'login' ? 'Sign in' : 'Create account'} - {copy.cta}
+                </Text>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.secondaryBtn} onPress={handleClose}>
+              <Text style={styles.secondaryBtnText}>Not now - keep browsing</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.providerLink} onPress={openProviderLogin}>
+              <Feather name="briefcase" size={14} color={palette.gold} />
+              <Text style={styles.providerLinkText}>Service provider sign-in</Text>
+            </TouchableOpacity>
+
+            <LegalAgreementText style={styles.terms} />
+          </>
+        )}
       </KeyboardAwareSheet>
 
       <LoginErrorModal

@@ -2,6 +2,7 @@ import { apiClient } from './client';
 
 export interface PublicReleaseConfig {
   appEnv: 'development' | 'staging' | 'production';
+  providerMonthlyPriceKes?: number;
   featureFlags: {
     paymentsEnabled: boolean;
     mpesaEnabled: boolean;
