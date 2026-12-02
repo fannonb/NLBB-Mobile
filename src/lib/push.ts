@@ -55,10 +55,40 @@ const parsePushNotificationPayload = (data: unknown): PushNotificationPayload | 
 };
 
 let registeredPushToken: string | null = null;
+export type PushRegistrationStatus = {
+  phase: 'idle' | 'permission' | 'token' | 'backend' | 'ready' | 'blocked' | 'error' | 'unsupported';
+  message: string;
+};
+let registrationStatus: PushRegistrationStatus = { phase: 'idle', message: 'Device alerts have not connected yet.' };
+const statusListeners = new Set<(status: PushRegistrationStatus) => void>();
+const setRegistrationStatus = (phase: PushRegistrationStatus['phase'], message: string) => {
+  registrationStatus = { phase, message };
+  statusListeners.forEach((listener) => listener(registrationStatus));
+};
+export const getPushRegistrationStatus = () => registrationStatus;
+export const subscribeToPushRegistrationStatus = (listener: (status: PushRegistrationStatus) => void) => {
+  statusListeners.add(listener);
+  return () => { statusListeners.delete(listener); };
+};
+
+const getTokenWithTimeout = async (request: Promise<{ data: string }>) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      request,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Notification service did not respond. Check your connection and Google Play services, then retry.')), 20_000);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+};
 export const hasRegisteredPushToken = () => registeredPushToken !== null;
 export const getRegisteredPushToken = () => registeredPushToken;
 export const clearRegisteredPushToken = () => {
   registeredPushToken = null;
+  setRegistrationStatus('idle', 'Device alerts have not connected yet.');
 };
 
 
@@ -66,12 +96,15 @@ let registrationInFlight: Promise<string | null> | null = null;
 
 const registerPushToken = async (isCurrentUser: () => boolean) => {
   try {
-    if (Platform.OS === 'web' || isExpoGo || !isCurrentUser()) {
+    if (!isCurrentUser()) return null;
+    if (Platform.OS === 'web' || isExpoGo) {
+      setRegistrationStatus('unsupported', 'Open the installed NLBB app to enable device alerts.');
       console.warn('[Push] Skipping push registration: running inside Expo Go (remote push unsupported).');
       return null;
     }
 
     const Notifications = require('expo-notifications');
+    setRegistrationStatus('permission', 'Checking device notification permission…');
 
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('default', {
@@ -91,29 +124,41 @@ const registerPushToken = async (isCurrentUser: () => boolean) => {
     }
 
     if (finalStatus !== 'granted') {
+      setRegistrationStatus('blocked', 'Notifications are blocked in device settings. Allow them for NLBB, then retry.');
       console.warn('[Push] Notification permission was not granted:', finalStatus);
       return null;
     }
 
     const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
     if (!projectId) {
+      setRegistrationStatus('error', 'Notification setup is missing from this app build. Please update NLBB.');
       console.warn('[Push] Missing EAS project ID; cannot request Expo push token.');
       return null;
     }
 
-    const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
+    setRegistrationStatus('token', 'Connecting to the notification service…');
+    const { data: token } = await getTokenWithTimeout(Notifications.getExpoPushTokenAsync({ projectId }));
 
     if (!isCurrentUser()) return null;
+    setRegistrationStatus('backend', 'Connecting device alerts to your account…');
     await authApi.registerPushToken({
       platform: Platform.OS === 'ios' ? 'ios' : 'android',
       token,
     });
     if (!isCurrentUser()) return null;
     registeredPushToken = token;
+    setRegistrationStatus('ready', 'Device alerts are connected to your account.');
     console.log('[Push] Push token registered with backend.', { projectId });
 
     return token;
   } catch (error) {
+    if (isCurrentUser()) {
+      const stage = registrationStatus.phase === 'backend' ? 'Account connection' : 'Notification service';
+      const detail = error instanceof Error ? error.message : 'Please retry.';
+      // Never display a device token or credential in the status message.
+      const safeDetail = detail.replace(/(?:ExponentPushToken|ExpoPushToken)\[[^\]]+\]|Bearer\s+\S+|AIza[\w-]+/g, '[redacted]').slice(0, 240);
+      setRegistrationStatus('error', `${stage}: ${safeDetail}`);
+    }
     // Push registration is best-effort; never block the app on it.
     console.warn('[Push] Push notification registration failed:', error);
     return null;

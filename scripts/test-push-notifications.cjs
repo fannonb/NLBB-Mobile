@@ -8,7 +8,7 @@ const source = ts.transpileModule(fs.readFileSync('src/lib/push.ts', 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
 
-function load({ permission = 'granted', initialResponse = null, getToken, platform = 'android', constants = {} } = {}) {
+function load({ permission = 'granted', initialResponse = null, getToken, platform = 'android', constants = {}, timerDelay } = {}) {
   const calls = { registered: [], prompts: 0, cleared: 0, removed: 0 };
   const listeners = {};
   const subscribe = (name) => (callback) => {
@@ -29,7 +29,7 @@ function load({ permission = 'granted', initialResponse = null, getToken, platfo
   };
   const exports = {};
   vm.runInNewContext(source, {
-    exports, console: { log() {}, warn() {} },
+    exports, setTimeout: (callback, delay) => setTimeout(callback, timerDelay ?? delay), clearTimeout, console: { log() {}, warn() {} },
     require(name) {
       if (name === 'react-native') return { Platform: { OS: platform } };
       if (name === 'expo-constants') return { expoConfig: { extra: { eas: { projectId: 'test-project' } } }, ...constants };
@@ -47,6 +47,7 @@ test('concurrent registration sends one device token and prompts once on first u
   assert.equal(calls.registered.length, 1);
   assert.equal(calls.prompts, 1);
   assert.equal(push.getRegisteredPushToken(), 'ExpoPushToken[test-device]');
+  assert.equal(push.getPushRegistrationStatus().phase, 'ready');
 });
 
 test('denied permission is respected across registration retries', async () => {
@@ -55,6 +56,7 @@ test('denied permission is respected across registration retries', async () => {
   await push.registerForPushNotificationsAsync();
   assert.equal(calls.prompts, 0);
   assert.equal(calls.registered.length, 0);
+  assert.equal(push.getPushRegistrationStatus().phase, 'blocked');
 });
 
 test('sign-out during token acquisition prevents backend registration', async () => {
@@ -116,4 +118,14 @@ test('actual Expo Go runtime skips unsupported remote push registration', async 
   const { push, calls } = load({ constants: { executionEnvironment: 'storeClient', appOwnership: 'expo' } });
   assert.equal(await push.registerForPushNotificationsAsync(), null);
   assert.equal(calls.registered.length, 0);
+});
+
+test('an unresponsive notification service times out and permits another registration attempt', async () => {
+  let attempts = 0;
+  const { push } = load({ timerDelay: 1, getToken: () => { attempts++; return new Promise(() => {}); } });
+  assert.equal(await push.registerForPushNotificationsAsync(), null);
+  assert.equal(push.getPushRegistrationStatus().phase, 'error');
+  assert.match(push.getPushRegistrationStatus().message, /did not respond/);
+  assert.equal(await push.registerForPushNotificationsAsync(), null);
+  assert.equal(attempts, 2);
 });

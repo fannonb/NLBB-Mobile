@@ -7,6 +7,7 @@ import {
   Switch,
   SectionList,
   ActivityIndicator,
+  Linking,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,6 +18,7 @@ import { useModalManager } from '../../hooks/useModalManager';
 import { DEFAULT_NOTIFICATION_SETTINGS, NotificationSettings, preferencesApi } from '../../lib/api/preferences';
 import { useAppStore } from '../../store/appStore';
 import { useAuthStore } from '../../store/authStore';
+import { getPushRegistrationStatus, registerForPushNotificationsAsync, subscribeToPushRegistrationStatus } from '../../lib/push';
 
 type NotificationSettingId = keyof NotificationSettings;
 
@@ -196,7 +198,16 @@ export default function NotificationSettingsScreen({ navigation }: any) {
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deviceStatus, setDeviceStatus] = useState(getPushRegistrationStatus);
+  const connectingDevice = ['permission', 'token', 'backend'].includes(deviceStatus.phase);
   const { modal, showError, hideModal } = useModalManager();
+
+  useEffect(() => subscribeToPushRegistrationStatus(setDeviceStatus), []);
+
+  const retryDeviceAlerts = () => {
+    const userId = useAuthStore.getState().user?.id;
+    void registerForPushNotificationsAsync(() => Boolean(userId) && useAuthStore.getState().user?.id === userId);
+  };
 
   useEffect(() => {
     let active = true;
@@ -325,6 +336,20 @@ export default function NotificationSettingsScreen({ navigation }: any) {
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
           <View style={styles.topSection}>
+            <Text style={styles.infoTitle}>Device alerts</Text>
+            <Text style={styles.topText} accessibilityLiveRegion="polite">{deviceStatus.message}</Text>
+            {deviceStatus.phase !== 'ready' && deviceStatus.phase !== 'unsupported' ? (
+              <TouchableOpacity
+                style={[styles.quickBtn, { marginBottom: 16 }]}
+                disabled={connectingDevice}
+                onPress={deviceStatus.phase === 'blocked' ? () => { void Linking.openSettings(); } : retryDeviceAlerts}
+                accessibilityRole="button"
+              >
+                <Text style={styles.quickBtnText}>
+                  {connectingDevice ? 'Connecting…' : deviceStatus.phase === 'blocked' ? 'Open device settings' : 'Retry device alerts'}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
             <Text style={styles.topText}>Manage how and when you receive notifications</Text>
             <View style={styles.buttonRow}>
               <TouchableOpacity style={styles.quickBtn} onPress={() => setAllVisible(true)} disabled={saving || loading}>
