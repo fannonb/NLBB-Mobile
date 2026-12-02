@@ -3,9 +3,9 @@ import Constants from 'expo-constants';
 import { authApi } from './api/auth';
 import type { Notification } from '../types';
 
-// Detect if we are running inside Expo Go client (which doesn't support remote notifications in SDK 53+)
+// expoGoConfig can contain the embedded app.config in standalone builds too.
+// Use runtime identity, rather than manifest availability, to detect Expo Go.
 const isExpoGo =
-  Constants.expoGoConfig != null ||
   Constants.appOwnership === 'expo' ||
   Constants.executionEnvironment === 'storeClient';
 

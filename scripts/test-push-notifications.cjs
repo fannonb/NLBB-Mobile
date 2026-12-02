@@ -8,7 +8,7 @@ const source = ts.transpileModule(fs.readFileSync('src/lib/push.ts', 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
 
-function load({ permission = 'granted', initialResponse = null, getToken, platform = 'android' } = {}) {
+function load({ permission = 'granted', initialResponse = null, getToken, platform = 'android', constants = {} } = {}) {
   const calls = { registered: [], prompts: 0, cleared: 0, removed: 0 };
   const listeners = {};
   const subscribe = (name) => (callback) => {
@@ -32,7 +32,7 @@ function load({ permission = 'granted', initialResponse = null, getToken, platfo
     exports, console: { log() {}, warn() {} },
     require(name) {
       if (name === 'react-native') return { Platform: { OS: platform } };
-      if (name === 'expo-constants') return { expoConfig: { extra: { eas: { projectId: 'test-project' } } } };
+      if (name === 'expo-constants') return { expoConfig: { extra: { eas: { projectId: 'test-project' } } }, ...constants };
       if (name === 'expo-notifications') return notifications;
       if (name === './api/auth') return { authApi: { registerPushToken: async (payload) => calls.registered.push(payload) } };
       throw Error(`Unexpected import: ${name}`);
@@ -99,6 +99,21 @@ test('native token rotation invalidates cached registration and requests a refre
 
 test('web skips native push registration', async () => {
   const { push, calls } = load({ platform: 'web' });
+  assert.equal(await push.registerForPushNotificationsAsync(), null);
+  assert.equal(calls.registered.length, 0);
+});
+
+test('installed Android builds register even when expoGoConfig exposes the embedded manifest', async () => {
+  const { push, calls } = load({ constants: {
+    executionEnvironment: 'bare', appOwnership: null,
+    expoGoConfig: { name: 'NLBB', version: '1.0.5' },
+  } });
+  await push.registerForPushNotificationsAsync();
+  assert.equal(calls.registered.length, 1);
+});
+
+test('actual Expo Go runtime skips unsupported remote push registration', async () => {
+  const { push, calls } = load({ constants: { executionEnvironment: 'storeClient', appOwnership: 'expo' } });
   assert.equal(await push.registerForPushNotificationsAsync(), null);
   assert.equal(calls.registered.length, 0);
 });
