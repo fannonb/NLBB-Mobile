@@ -31,6 +31,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Verify push registration and notification taps
+        run: node scripts/test-push-notifications.cjs
+
       - name: Setup Java for native compatibility checks
         uses: actions/setup-java@v4
         with:

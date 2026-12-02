@@ -19,9 +19,12 @@ import RootNavigator from './src/navigation/RootNavigator';
 import { navigateFromNotificationPayload } from './src/lib/notificationNavigation';
 import {
   PushNotificationPayload,
+  clearLastPushNotificationResponse,
+  clearRegisteredPushToken,
   hasRegisteredPushToken,
   registerForPushNotificationsAsync,
   subscribeToPushNotifications,
+  subscribeToPushTokenChanges,
 } from './src/lib/push';
 
 const THEME_BOOTSTRAP_TIMEOUT_MS = 1500;
@@ -124,6 +127,7 @@ export default function App() {
   const [isBootstrapped, setIsBootstrapped] = useState(false);
   const themeMode = useAppStore((state) => state.theme);
   const userRole = useAuthStore((state) => state.user?.role);
+  const userId = useAuthStore((state) => state.user?.id);
   const [navigationReady, setNavigationReady] = useState(false);
   const [pendingRecoveryToken, setPendingRecoveryToken] = useState<string | null>(null);
   const [pendingPushPayload, setPendingPushPayload] = useState<PushNotificationPayload | null | undefined>(undefined);
@@ -236,17 +240,32 @@ export default function App() {
       return;
     }
 
-    void registerForPushNotificationsAsync();
+    let active = true;
+    const register = () => registerForPushNotificationsAsync(
+      () => active && useAuthStore.getState().user?.id === userId
+    );
+    clearRegisteredPushToken();
+    void register();
+    const unsubscribeToken = subscribeToPushTokenChanges(() => { void register(); });
+    const appStateListener = AppState.addEventListener('change', (state) => {
+      // Re-check permissions after returning from Android settings and refresh the token.
+      if (state === 'active') void register();
+    });
 
     const poll = setInterval(() => {
       if (!hasRegisteredPushToken()) {
-        void registerForPushNotificationsAsync();
+        void register();
       }
       void pollNotificationsForSignedInUser();
     }, 20_000);
 
-    return () => clearInterval(poll);
-  }, [userRole]);
+    return () => {
+      active = false;
+      clearInterval(poll);
+      unsubscribeToken();
+      appStateListener.remove();
+    };
+  }, [userRole, userId]);
 
   useEffect(() => {
     if (!navigationReady || !navigationRef.isReady() || pendingPushPayload === undefined) {
@@ -255,9 +274,10 @@ export default function App() {
 
     const handled = navigateFromPushPayload(pendingPushPayload);
     if (handled) {
-      setPendingPushPayload(null);
+      setPendingPushPayload(undefined);
+      clearLastPushNotificationResponse();
     }
-  }, [navigationReady, pendingPushPayload]);
+  }, [navigationReady, pendingPushPayload, userId, userRole]);
 
   useEffect(() => {
     // Keep system UI (keyboard, alerts, date pickers) in step with the in-app theme

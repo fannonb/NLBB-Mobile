@@ -62,9 +62,11 @@ export const clearRegisteredPushToken = () => {
 };
 
 
-export const registerForPushNotificationsAsync = async () => {
+let registrationInFlight: Promise<string | null> | null = null;
+
+const registerPushToken = async (isCurrentUser: () => boolean) => {
   try {
-    if (isExpoGo) {
+    if (Platform.OS === 'web' || isExpoGo || !isCurrentUser()) {
       console.warn('[Push] Skipping push registration: running inside Expo Go (remote push unsupported).');
       return null;
     }
@@ -73,16 +75,17 @@ export const registerForPushNotificationsAsync = async () => {
 
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('default', {
-        name: 'default',
+        name: 'NLBB alerts',
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 250, 250, 250],
         lightColor: '#B68C18',
       });
     }
 
-    const { status: existingStatus } = await Notifications.getPermissionsAsync();
-    let finalStatus = existingStatus;
-    if (existingStatus !== 'granted') {
+    const permission = await Notifications.getPermissionsAsync();
+    let finalStatus = permission.status;
+    // Ask once on first use. A denied permission must not prompt every polling tick.
+    if (permission.status === 'undetermined' && permission.canAskAgain !== false) {
       const { status } = await Notifications.requestPermissionsAsync();
       finalStatus = status;
     }
@@ -100,10 +103,12 @@ export const registerForPushNotificationsAsync = async () => {
 
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
 
+    if (!isCurrentUser()) return null;
     await authApi.registerPushToken({
       platform: Platform.OS === 'ios' ? 'ios' : 'android',
       token,
     });
+    if (!isCurrentUser()) return null;
     registeredPushToken = token;
     console.log('[Push] Push token registered with backend.', { projectId });
 
@@ -115,11 +120,37 @@ export const registerForPushNotificationsAsync = async () => {
   }
 };
 
+export const registerForPushNotificationsAsync = (isCurrentUser: () => boolean = () => true) => {
+  if (registrationInFlight) return registrationInFlight;
+  registrationInFlight = registerPushToken(isCurrentUser).finally(() => {
+    registrationInFlight = null;
+  });
+  return registrationInFlight;
+};
+
+export const clearLastPushNotificationResponse = () => {
+  if (Platform.OS === 'web' || isExpoGo) return;
+  try {
+    require('expo-notifications').clearLastNotificationResponse();
+  } catch (error) {
+    console.warn('[Push] Could not clear the notification response:', error);
+  }
+};
+
+export const subscribeToPushTokenChanges = (onChange: () => void) => {
+  if (Platform.OS === 'web' || isExpoGo) return () => undefined;
+  const subscription = require('expo-notifications').addPushTokenListener(() => {
+    clearRegisteredPushToken();
+    onChange();
+  });
+  return () => subscription.remove();
+};
+
 export const subscribeToPushNotifications = (handlers: {
   onReceive?: (payload: PushNotificationPayload | null) => void;
   onResponse?: (payload: PushNotificationPayload | null) => void;
 }) => {
-  if (isExpoGo) {
+  if (Platform.OS === 'web' || isExpoGo) {
     return () => undefined;
   }
 
@@ -130,9 +161,17 @@ export const subscribeToPushNotifications = (handlers: {
       handlers.onReceive?.(parsePushNotificationPayload(notification.request.content.data));
     });
 
-    const responseListener = Notifications.addNotificationResponseReceivedListener((response: any) => {
+    let lastResponseId: string | undefined;
+    const handleResponse = (response: any) => {
+      if (!response) return;
+      const responseId = `${response.notification.request.identifier}:${response.actionIdentifier}`;
+      if (lastResponseId === responseId) return;
+      lastResponseId = responseId;
       handlers.onResponse?.(parsePushNotificationPayload(response.notification.request.content.data));
-    });
+    };
+    const responseListener = Notifications.addNotificationResponseReceivedListener(handleResponse);
+    // A tap that launches a closed app can arrive before the listener is attached.
+    handleResponse(Notifications.getLastNotificationResponse());
 
     return () => {
       notificationListener.remove();
