@@ -34,6 +34,9 @@ jobs:
       - name: Verify push registration and notification taps
         run: node scripts/test-push-notifications.cjs
 
+      - name: Verify API routing and safe retry behavior
+        run: node scripts/test-api-connectivity.cjs
+
       - name: Setup Java for native compatibility checks
         uses: actions/setup-java@v4
         with:

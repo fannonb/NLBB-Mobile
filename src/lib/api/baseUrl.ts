@@ -72,12 +72,12 @@ const probeHealthyBaseUrl = async (): Promise<string | null> => {
 
     if (lastKnownGoodBaseUrl && candidates.includes(lastKnownGoodBaseUrl)) {
       try {
-        await withTimeout(
+        const response = await withTimeout(
           buildUrl(lastKnownGoodBaseUrl, 'health'),
           { method: 'GET', headers: { Accept: 'application/json' } },
           PROBE_TIMEOUT_MS
         );
-        return lastKnownGoodBaseUrl;
+        if (response.ok) return lastKnownGoodBaseUrl;
       } catch {
         // Fall through to parallel probe.
       }
@@ -93,7 +93,8 @@ const probeHealthyBaseUrl = async (): Promise<string | null> => {
           { method: 'GET', headers: { Accept: 'application/json' } },
           PROBE_TIMEOUT_MS
         )
-          .then(() => {
+          .then((response) => {
+            if (!response.ok) throw new Error(`Health check returned HTTP ${response.status}`);
             if (!settled) {
               settled = true;
               markApiBaseUrlHealthy(candidate);
@@ -128,6 +129,7 @@ export const fetchWithApiBaseUrlFallback = async (
   timeoutMs = DEFAULT_TIMEOUT_MS
 ): Promise<FetchWithFallbackResult> => {
   const errors: string[] = [];
+  const canReplayRequest = ['GET', 'HEAD', 'OPTIONS'].includes((init.method ?? 'GET').toUpperCase());
   let backendRecentlyUnavailable = Date.now() < backendUnavailableUntil;
 
   // Probing only helps choose between several dev URLs. With a single URL (production, or
@@ -147,10 +149,17 @@ export const fetchWithApiBaseUrlFallback = async (
   const effectiveTimeout = backendRecentlyUnavailable ? Math.max(timeoutMs, OFFLINE_TIMEOUT_MS) : timeoutMs;
 
   for (let index = 0; index < attemptedBaseUrls.length; index += 1) {
+    // A lost response does not prove a write failed. Never automatically replay
+    // bookings, payments, token refreshes, or other mutations on another host.
+    if ((index > 0 && !canReplayRequest) || init.signal?.aborted) break;
     const candidateBaseUrl = attemptedBaseUrls[index];
     const candidateTimeout = index === 0 ? effectiveTimeout : PROBE_TIMEOUT_MS;
     try {
       const response = await withTimeout(buildUrl(candidateBaseUrl, path), init, candidateTimeout);
+      if (response.status >= 500 && canReplayRequest && index < attemptedBaseUrls.length - 1) {
+        errors.push(`${candidateBaseUrl}: HTTP ${response.status}`);
+        continue;
+      }
       markApiBaseUrlHealthy(candidateBaseUrl);
 
       return {

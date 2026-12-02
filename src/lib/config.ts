@@ -62,7 +62,11 @@ const buildApiBaseUrls = () => {
     appEnv === 'production' || (envBaseUrl ?? '').trim().toLowerCase().startsWith('https://');
 
   if (preferHostedApi) {
-    appendUnique(urls, envBaseUrl);
+    appendUnique(urls, envBaseUrl || 'https://api.nlbb.co.ke/api');
+    // This is the same deployed API, reached without the custom-domain DNS route.
+    if (urls[0] === 'https://api.nlbb.co.ke/api') {
+      appendUnique(urls, 'https://nlbb-backend.onrender.com/api');
+    }
     return urls;
   }
 

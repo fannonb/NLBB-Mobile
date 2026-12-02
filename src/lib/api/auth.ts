@@ -4,6 +4,7 @@ import { UserRole } from '../../types';
 import { createApiClientError, getBackendUnavailableMessage, getDefaultRequestFailureMessage } from './client';
 import { fetchWithApiBaseUrlFallback } from './baseUrl';
 import { normalizeAvatarRecord } from '../media';
+import { waitForBackendReady } from './backendReady';
 
 export interface BackendUserProfile {
   id: string;
@@ -35,6 +36,7 @@ export interface UpsertProfileInput {
 }
 
 const requestAuth = async <T>(path: string, body?: unknown, timeoutMs = 12000) => {
+  if (path === 'auth/login') await waitForBackendReady();
   const { response, resolvedBaseUrl, attemptedBaseUrls, errors: networkErrors } =
     await fetchWithApiBaseUrlFallback(path, {
       method: 'POST',
